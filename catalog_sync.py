@@ -29,11 +29,12 @@ def strip_html(s: str) -> str:
 
 def fetch_products() -> list[dict]:
     url = os.environ["WC_URL"].rstrip("/") + "/wp-json/wc/v3/products"
-    auth = (os.environ["WC_KEY"], os.environ["WC_SECRET"])
+    # Kanst3emlo query params (ba3d les hébergements kay7iydo header Authorization)
+    keys = {"consumer_key": os.environ["WC_KEY"].strip(), "consumer_secret": os.environ["WC_SECRET"].strip()}
     out, page = [], 1
-    with httpx.Client(timeout=60) as c:
+    with httpx.Client(timeout=60, follow_redirects=True) as c:
         while True:
-            r = c.get(url, auth=auth, params={"per_page": 100, "page": page, "status": "publish"})
+            r = c.get(url, params={**keys, "per_page": 100, "page": page, "status": "publish"})
             r.raise_for_status()
             batch = r.json()
             out += batch
