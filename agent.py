@@ -397,12 +397,26 @@ async def reply(phone: str, user_text: str, images: list[tuple[bytes, str]] | No
 
     system = build_system(phone)
     pieces: list[str] = []
+    retried = False
     for _ in range(8):  # max tool rounds
         resp = await client.messages.create(
             model=MODEL, max_tokens=400, system=system, tools=TOOLS, messages=merged)
         texts = [b.text.strip() for b in resp.content if b.type == "text" and b.text.strip()]
         if resp.stop_reason != "tool_use":
             pieces = texts  # ghir ljawab lekhrani (l'kalam li 9bel tools = tafkir, ma kaytsiftch)
+            if not pieces and not retried:  # Claude ma kteb walo → nTalbo mno ljawab mra wa7da
+                retried = True
+                note = "[Système: ma ktebti 7ta jawab l lclient. Kteb ljawab dyalek daba (b les messages jahzin), bla tools.]"
+                if resp.content:
+                    merged.append({"role": "assistant", "content": [b.model_dump() for b in resp.content]})
+                    merged.append({"role": "user", "content": note})
+                else:  # assistant khawi → nzido note l akhir message dyal user
+                    last = merged[-1]
+                    if isinstance(last["content"], str):
+                        last["content"] += "\n" + note
+                    else:
+                        last["content"] = list(last["content"]) + [{"type": "text", "text": note}]
+                continue
             break
         merged.append({"role": "assistant", "content": [b.model_dump() for b in resp.content]})
         results = []
