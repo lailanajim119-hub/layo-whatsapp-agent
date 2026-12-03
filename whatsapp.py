@@ -1,0 +1,102 @@
+"""WhatsApp Cloud API helpers (send text, media, templates)."""
+import os
+import re
+import httpx
+
+PROVIDER = os.getenv("WA_PROVIDER", "360dialog")  # "360dialog" (Coexistence) ola "meta" (direct)
+API_VERSION = os.getenv("WA_API_VERSION", "v23.0")
+PHONE_ID = os.getenv("WA_PHONE_NUMBER_ID", "")
+TOKEN = os.getenv("WA_TOKEN", "")          # meta: access token | 360dialog: D360-API-KEY
+D360 = "https://waba-v2.360dialog.io"
+
+if PROVIDER == "360dialog":
+    BASE = f"{D360}/messages"
+    AUTH = {"D360-API-KEY": TOKEN}
+else:
+    BASE = f"https://graph.facebook.com/{API_VERSION}/{PHONE_ID}/messages"
+    AUTH = {"Authorization": f"Bearer {TOKEN}"}
+
+
+def normalize_phone(raw: str, country: str = os.getenv("DEFAULT_COUNTRY_CODE", "212")) -> str:
+    """'06 12 34 56 78' / '+212612345678' / '00212...' -> '212612345678'."""
+    digits = re.sub(r"\D", "", raw or "")
+    if digits.startswith("00"):
+        digits = digits[2:]
+    if digits.startswith("0") and len(digits) == 10:  # numéro marocain local
+        digits = country + digits[1:]
+    if len(digits) == 9 and digits[0] in "567":  # 6XXXXXXXX sans 0
+        digits = country + digits
+    return digits
+
+
+async def _post(payload: dict) -> dict:
+    payload = {"messaging_product": "whatsapp", **payload}
+    async with httpx.AsyncClient(timeout=30) as c:
+        r = await c.post(BASE, json=payload, headers=AUTH)
+        data = r.json()
+        if r.status_code >= 400:
+            print("WhatsApp API error:", r.status_code, data)
+        return data
+
+
+async def send_text(to: str, text: str) -> dict:
+    return await _post({"to": to, "type": "text", "text": {"body": text, "preview_url": False}})
+
+
+async def send_image(to: str, url: str, caption: str = "") -> dict:
+    body = {"link": url}
+    if caption:
+        body["caption"] = caption
+    return await _post({"to": to, "type": "image", "image": body})
+
+
+async def send_video(to: str, url: str, caption: str = "") -> dict:
+    body = {"link": url}
+    if caption:
+        body["caption"] = caption
+    return await _post({"to": to, "type": "video", "video": body})
+
+
+async def send_template(to: str, name: str, lang: str, params: list[str]) -> dict:
+    """Template message (obligatoire pour le 1er message envoyé par le business)."""
+    components = []
+    if params:
+        components.append({
+            "type": "body",
+            "parameters": [{"type": "text", "text": str(p)} for p in params],
+        })
+    return await _post({
+        "to": to,
+        "type": "template",
+        "template": {"name": name, "language": {"code": lang}, "components": components},
+    })
+
+
+async def download_media(media_id: str) -> tuple[bytes, str] | None:
+    """Kayjib tswira li sift lclient (bach Claude ychoufha). Returns (bytes, mime)."""
+    meta_url = f"{D360}/{media_id}" if PROVIDER == "360dialog" else \
+        f"https://graph.facebook.com/{API_VERSION}/{media_id}"
+    async with httpx.AsyncClient(timeout=60, follow_redirects=True) as c:
+        meta = await c.get(meta_url, headers=AUTH)
+        if meta.status_code >= 400:
+            print("media meta error", meta.text)
+            return None
+        info = meta.json()
+        url = info["url"]
+        if PROVIDER == "360dialog":  # 360dialog kaybghi ntelchargiw men serveur dyalo
+            url = url.replace("https://lookaside.fbsbx.com", D360)
+        f = await c.get(url, headers=AUTH)
+        if f.status_code >= 400:
+            return None
+        return f.content, info.get("mime_type", "image/jpeg")
+
+
+async def mark_read(message_id: str) -> None:
+    await _post({"status": "read", "message_id": message_id})
+
+
+async def set_360_webhook(url: str) -> dict:
+    """Kat9ad l'URL dyal webhook f 360dialog (mra wa7da mor ma tdeployi)."""
+    async with httpx.AsyncClient(timeout=30) as c:
+        r = await c.post(f"{D360}/v1/configs/webhook", json={"url": url}, headers=AUTH)
+        return r.json()

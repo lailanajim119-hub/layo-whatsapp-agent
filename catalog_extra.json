@@ -1,0 +1,18 @@
+{
+  "store_name": "Layo Accessoires",
+  "delivery": {
+    "cities": "Livraison disponible partout au Maroc",
+    "price": "Livraison GRATUITE partout au Maroc (taman li f catalogue howa total)",
+    "authenticite_toutes": "Toutes nos montres sont 100% originales",
+    "delay": "24h-48h maximum",
+    "payment": "Paiement à la livraison + Vérification avant paiement. Réservation possible avec avance 100dhs."
+  },
+  "products": {
+    "exemple-slug-dyal-montouj-f-site": {
+      "videos": ["https://layoaccessoires.ma/wp-content/uploads/....mp4"],
+      "ad_ids": ["ID dyal pub men Meta Ads Manager"],
+      "ad_keywords": ["Guess Devinette"],
+      "bracelet_gratuit": true
+    }
+  }
+}

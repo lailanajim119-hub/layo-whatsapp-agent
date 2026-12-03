@@ -1,0 +1,264 @@
+"""Serveur principal: webhooks WhatsApp + WooCommerce.
+
+Lancer:  uvicorn app:app --host 0.0.0.0 --port 8000
+"""
+import asyncio
+import base64
+import hashlib
+import hmac
+import json
+import os
+import time
+from collections import defaultdict
+
+from dotenv import load_dotenv
+
+load_dotenv()
+
+from fastapi import BackgroundTasks, FastAPI, Request, Response  # noqa: E402
+
+import agent  # noqa: E402
+import db  # noqa: E402
+import whatsapp as wa  # noqa: E402
+from transcribe import transcribe  # noqa: E402
+
+app = FastAPI(title="Layo WhatsApp Agent")
+db.init()
+
+VERIFY_TOKEN = os.getenv("WA_VERIFY_TOKEN", "")
+APP_SECRET = os.getenv("WA_APP_SECRET", "")
+WC_SECRET = os.getenv("WC_WEBHOOK_SECRET", "")
+ORDER_TEMPLATE = os.getenv("WA_ORDER_TEMPLATE", "confirmation_commande")
+ORDER_TEMPLATE_LANG = os.getenv("WA_ORDER_TEMPLATE_LANG", "fr")
+OWNER = os.getenv("OWNER_PHONE", "")
+WEBHOOK_TOKEN = os.getenv("WEBHOOK_TOKEN", "")   # 360dialog ma kaysiniyich → token f l'URL
+HUMAN_PAUSE_HOURS = float(os.getenv("HUMAN_PAUSE_HOURS", "6"))
+
+# Un verrou par client: les messages d'un même client sont traités dans l'ordre
+locks: dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
+# Petit délai pour regrouper les messages envoyés à la suite ("salam" / "chhal taman" / "?")
+pending: dict[str, list[str]] = defaultdict(list)
+pending_images: dict[str, list[str]] = defaultdict(list)
+DEBOUNCE_SECONDS = 4
+
+
+@app.get("/")
+def health():
+    return {"ok": True}
+
+
+async def _catalog_loop():
+    """Kayjbed lcatalogue men WooCommerce mnin kaybda serveur w kol sa3a."""
+    import catalog_sync
+    while True:
+        if os.getenv("WC_URL") and os.getenv("WC_KEY"):
+            try:
+                cat = await asyncio.to_thread(catalog_sync.build)
+                (agent.BASE_DIR / "catalog.json").write_text(
+                    json.dumps(cat, ensure_ascii=False, indent=2), encoding="utf-8")
+                print(f"catalogue: {len(cat['products'])} montoujat")
+            except Exception as e:
+                print("catalogue sync error:", repr(e))
+        await asyncio.sleep(3600)
+
+
+@app.on_event("startup")
+async def _startup():
+    asyncio.create_task(_catalog_loop())
+
+
+@app.post("/admin/setup-webhook")
+async def setup_webhook(request: Request):
+    """Kat9ad l'URL dyal webhook f 360dialog (dirha mra wa7da mor deploy)."""
+    _check_admin(request)
+    base = str(request.base_url).rstrip("/").replace("http://", "https://")
+    return await wa.set_360_webhook(f"{base}/webhook/whatsapp?token={WEBHOOK_TOKEN}")
+
+
+# ---------------------------------------------------------------- WhatsApp
+@app.get("/webhook/whatsapp")
+def verify(request: Request):
+    p = request.query_params
+    if p.get("hub.mode") == "subscribe" and p.get("hub.verify_token") == VERIFY_TOKEN:
+        return Response(content=p.get("hub.challenge", ""), media_type="text/plain")
+    return Response(status_code=403)
+
+
+def _valid_meta_signature(body: bytes, header: str | None) -> bool:
+    if not APP_SECRET:
+        return True
+    if not header or not header.startswith("sha256="):
+        return False
+    expected = hmac.new(APP_SECRET.encode(), body, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(expected, header.split("=", 1)[1])
+
+
+@app.post("/webhook/whatsapp")
+async def incoming(request: Request, bg: BackgroundTasks):
+    body = await request.body()
+    if not _valid_meta_signature(body, request.headers.get("x-hub-signature-256")):
+        return Response(status_code=401)
+    if WEBHOOK_TOKEN and request.query_params.get("token") != WEBHOOK_TOKEN:
+        return Response(status_code=401)
+    data = json.loads(body)
+    for entry in data.get("entry", []):
+        for change in entry.get("changes", []):
+            value = change.get("value", {})
+            # Mol lma7al jawb men tilifon (Coexistence) → l'agent kaysket m3a had lclient
+            for echo in value.get("message_echoes", []):
+                to = echo.get("to")
+                if to:
+                    db.update_client(to, human_until=time.time() + HUMAN_PAUSE_HOURS * 3600)
+                    body_txt = (echo.get("text") or {}).get("body") or f"[{echo.get('type')}]"
+                    db.add_message(to, "assistant", f"[L'équipe jawbat men tilifon]: {body_txt}")
+            names = {c["wa_id"]: c.get("profile", {}).get("name") for c in value.get("contacts", [])}
+            for msg in value.get("messages", []):
+                if db.already_seen(msg["id"]):
+                    continue
+                bg.add_task(handle_message, msg, names.get(msg["from"]))
+    return {"ok": True}  # Meta kaybghi jwab dghya
+
+
+def message_to_text(msg: dict) -> str:
+    t = msg.get("type")
+    if t == "text":
+        return msg["text"]["body"]
+    if t == "button":
+        return msg["button"].get("text", "")
+    if t == "interactive":
+        i = msg["interactive"]
+        return (i.get("button_reply") or i.get("list_reply") or {}).get("title", "")
+    if t == "image":
+        return "[Lclient sift tswira]" + (f" {msg['image'].get('caption')}" if msg["image"].get("caption") else "")
+    if t == "audio":
+        return "[Lclient sift vocal - ma t9derch tsme3o. Tleb mno ykteb b lktaba]"
+    if t == "video":
+        return "[Lclient sift video]"
+    if t == "location":
+        loc = msg["location"]
+        return f"[Lclient sift location: {loc.get('name','')} {loc.get('address','')} ({loc.get('latitude')},{loc.get('longitude')})]"
+    if t == "sticker":
+        return "[sticker]"
+    return f"[message type {t}]"
+
+
+async def handle_message(msg: dict, profile_name: str | None):
+    phone = msg["from"]
+    client = db.get_client(phone)
+    if profile_name and not client.get("name"):
+        db.update_client(phone, name=profile_name)
+
+    # Client jay men pub Click-to-WhatsApp?
+    ref = msg.get("referral")
+    if ref:
+        pid = agent.find_product_from_ad(ref)
+        info = f"{ref.get('headline','')} | {ref.get('body','')[:150]} | ad_id={ref.get('source_id','')}"
+        db.update_client(phone, ad_info=info, **({"product_id": pid} if pid else {}))
+
+    text = message_to_text(msg)
+    if msg.get("type") == "audio":
+        media = await wa.download_media(msg["audio"]["id"])
+        heard = await transcribe(*media) if media else None
+        text = f"[Vocal]: {heard}" if heard else "[Vocal ma tfhemch]"
+
+    # Clic 3la "Je confirme ✅" f template dyal commande site
+    if msg.get("type") in ("button", "interactive") and text.lower().startswith("je confirme"):
+        oid = db.confirm_last_site_order(phone)
+        if oid:
+            text += f"\n[Système: commande site #{oid} t2keddat automatiquement. Ma tsta3melch save_order. " \
+                    f"Chker lclient w goul lih twaslo f 24-48h.]"
+            if OWNER:
+                await wa.send_text(OWNER, f"✅ Commande site #{oid} confirmée par {phone}")
+
+    # Mol lma7al khda lmo7adata → l'agent kaysket (ghir kaysjjel)
+    if db.is_human_mode(phone):
+        db.add_message(phone, "user", text)
+        return
+
+    pending[phone].append(text)
+    if msg.get("type") == "image":
+        pending_images[phone].append(msg["image"]["id"])
+    await asyncio.sleep(DEBOUNCE_SECONDS)
+    async with locks[phone]:
+        if not pending[phone]:
+            return
+        batch = "\n".join(pending.pop(phone))
+        image_ids = pending_images.pop(phone, [])
+        try:
+            await wa.mark_read(msg["id"])
+            images = [m for m in [await wa.download_media(i) for i in image_ids[:3]] if m]
+            await agent.reply(phone, batch, images=images)
+        except Exception as e:  # ma nkhelliwch lclient bla jwab bla ma n3erfo
+            print("agent error:", repr(e))
+            if OWNER:
+                await wa.send_text(OWNER, f"⚠️ Error m3a client {phone}: {e!r}"[:900])
+
+
+# ------------------------------------------------- Admin (mol lma7al kayt7akkem)
+@app.post("/admin/human/{phone}")
+def take_over(phone: str, request: Request):
+    _check_admin(request)
+    db.update_client(phone, human_mode=1)
+    return {"phone": phone, "human_mode": 1}
+
+
+@app.post("/admin/bot/{phone}")
+def give_back(phone: str, request: Request):
+    _check_admin(request)
+    db.update_client(phone, human_mode=0, human_until=0)
+    return {"phone": phone, "human_mode": 0}
+
+
+def _check_admin(request: Request):
+    from fastapi import HTTPException
+    key = os.getenv("ADMIN_KEY", "")
+    if not key or request.headers.get("x-admin-key") != key:
+        raise HTTPException(status_code=401)
+
+
+# ---------------------------------------------------------------- WooCommerce
+def _valid_wc_signature(body: bytes, header: str | None) -> bool:
+    if not WC_SECRET:
+        return True
+    if not header:
+        return False
+    expected = base64.b64encode(hmac.new(WC_SECRET.encode(), body, hashlib.sha256).digest()).decode()
+    return hmac.compare_digest(expected, header)
+
+
+@app.post("/webhook/woocommerce")
+async def woo_order(request: Request, bg: BackgroundTasks):
+    body = await request.body()
+    # WooCommerce kaysift "ping" mnin kat7et webhook jdid
+    if not body or body.startswith(b"webhook_id"):
+        return {"ok": True}
+    if not _valid_wc_signature(body, request.headers.get("x-wc-webhook-signature")):
+        return Response(status_code=401)
+    order = json.loads(body)
+    bg.add_task(handle_woo_order, order)
+    return {"ok": True}
+
+
+async def handle_woo_order(order: dict):
+    billing = order.get("billing", {})
+    phone = wa.normalize_phone(billing.get("phone", ""))
+    if not phone:
+        print("Commande sans téléphone:", order.get("id"))
+        return
+    name = (billing.get("first_name", "") + " " + billing.get("last_name", "")).strip() or "client"
+    items = ", ".join(f"{i.get('quantity', 1)}x {i.get('name', '')}" for i in order.get("line_items", []))
+    total = f"{order.get('total', '')} {order.get('currency', 'MAD')}".replace("MAD", "dh")
+
+    # TODO: n3ewdo l'ordre dyal params 3la 7sab template li ghadi ndiro
+    params = [name, items, total]
+    await wa.send_template(phone, ORDER_TEMPLATE, ORDER_TEMPLATE_LANG, params)
+
+    db.save_order(phone, "site", {
+        "woo_id": order.get("id"), "name": name, "items": items, "total": total,
+        "city": billing.get("city", ""), "address": billing.get("address_1", ""),
+    }, status="en_attente_confirmation")
+    db.update_client(phone, name=name)
+    # L'agent y3ref l'context ila jawb lclient
+    db.add_message(phone, "assistant",
+                   f"[Template tsift: chokran 3la commande #{order.get('id')} - {items} - {total} - "
+                   f"{billing.get('city','')}, {billing.get('address_1','')}. Khass lclient y2ked.]")
