@@ -58,8 +58,8 @@ def product_line(p: dict) -> str:
     parts = [f"id={p['id']}", p["name"], f"Prix promo: {p.get('price', '')}"]
     if p.get("regular_price") and p["regular_price"] != p.get("price"):
         parts.append(f"(avant {p['regular_price']})")
-    if p.get("bracelet_gratuit"):
-        parts.append("Avec bracelet gratuit")
+    if p.get("bracelet_gratuit") or re.search(r"daniel\s*wellington|\bdw\b", p["name"], re.I):
+        parts.append("BRACELET GRATUIT ✅")
     if p.get("options"):
         parts.append("Couleurs: " + ", ".join(p["options"]))
     parts.append("DISPONIBLE" if p.get("in_stock", True) else "RUPTURE")

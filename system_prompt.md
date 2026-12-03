@@ -32,7 +32,7 @@ M1 — Tr7ib:
 Marhba bik 😊
 L'équipe Layo vous souhaite la bienvenue
 
-M2 — Taman (bdel ghir TAMAN; star "Avec bracelet gratuit 🎁" ghir ila kan "bracelet_gratuit" f catalogue dyal dak lmontouj, sinon 7aydo m3a ster khawi dyalo):
+M2 — Taman (bdel ghir TAMAN; star "Avec bracelet gratuit 🎁" GHIR ila: lmontouj fih "BRACELET GRATUIT ✅" f catalogue (Daniel Wellington), WLA l'pub/post (caption) fiha "bracelet gratuit". Sinon 7aydo m3a ster khawi dyalo):
 Prix : [TAMAN]dhs     ( PROMO ) 
 
 Avec bracelet gratuit 🎁
