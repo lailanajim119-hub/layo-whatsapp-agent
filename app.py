@@ -21,6 +21,7 @@ import agent  # noqa: E402
 import db  # noqa: E402
 import whatsapp as wa  # noqa: E402
 from transcribe import transcribe  # noqa: E402
+import links  # noqa: E402
 
 app = FastAPI(title="Layo WhatsApp Agent")
 import logging  # noqa: E402
@@ -188,11 +189,11 @@ def message_to_text(msg: dict) -> str:
         i = msg["interactive"]
         return (i.get("button_reply") or i.get("list_reply") or {}).get("title", "")
     if t == "image":
-        return "[Lclient sift tswira]" + (f" {msg['image'].get('caption')}" if msg["image"].get("caption") else "")
+        return "[Tswira men lclient]" + (f" {msg['image'].get('caption')}" if msg["image"].get("caption") else "")
     if t == "audio":
         return "[Lclient sift vocal - ma t9derch tsme3o. Tleb mno ykteb b lktaba]"
     if t == "video":
-        return "[Lclient sift video]" + (f" {msg['video'].get('caption')}" if msg["video"].get("caption") else "")
+        return "[Video men lclient]" + (f" {msg['video'].get('caption')}" if msg["video"].get("caption") else "")
     if t == "location":
         loc = msg["location"]
         return f"[Lclient sift location: {loc.get('name','')} {loc.get('address','')} ({loc.get('latitude')},{loc.get('longitude')})]"
@@ -219,16 +220,36 @@ async def handle_message(msg: dict, profile_name: str | None):
 
     # Client jay men pub Click-to-WhatsApp?
     ref = msg.get("referral")
+    extra_images: list = []
     if ref:
         pid = agent.find_product_from_ad(ref)
         info = f"{ref.get('headline','')} | {ref.get('body','')[:150]} | ad_id={ref.get('source_id','')}"
         db.update_client(phone, ad_info=info, **({"product_id": pid} if pid else {}))
+        ad_img = ref.get("image_url") or ref.get("thumbnail_url")
+        if ad_img:  # tswira dyal l'pub li clicka 3liha lclient
+            got = await links.fetch_image(ad_img)
+            if got:
+                extra_images.append(got)
 
     text = message_to_text(msg)
     if msg.get("type") == "audio":
         media = await wa.download_media(msg["audio"]["id"])
         heard = await transcribe(*media) if media else None
         text = f"[Vocal]: {heard}" if heard else "[Vocal ma tfhemch]"
+
+    # Liens (Instagram, Facebook, site) → tswira + titre bach y3ref lmodèle
+    for url in links.find_urls(text):
+        prod = agent.product_from_url(url)
+        if prod:
+            text += f"\n[Lien dyal site = had lmontouj: {agent.product_line(prod)}]"
+            db.update_client(phone, product_id=prod["id"])
+            continue
+        pv = await links.preview(url)
+        bits = [b for b in (pv["title"], pv["description"]) if b]
+        text += "\n[Lien: " + (" | ".join(bits) if bits else "ma t9rach") + \
+                (" — tswira dyalo lteht]" if pv["image"] else "]")
+        if pv["image"]:
+            extra_images.append(pv["image"])
 
     # Clic 3la "Je confirme ✅" f template dyal commande site
     if msg.get("type") in ("button", "interactive") and text.lower().startswith("je confirme"):
@@ -251,6 +272,8 @@ async def handle_message(msg: dict, profile_name: str | None):
         pending_images[phone].append(("image", msg["image"]["id"]))
     if msg.get("type") == "video":
         pending_images[phone].append(("video", msg["video"]["id"]))
+    for img in extra_images:
+        pending_images[phone].append(("bytes", img))
     await asyncio.sleep(DEBOUNCE_SECONDS)
     async with locks[phone]:
         if not pending[phone]:
@@ -260,9 +283,14 @@ async def handle_message(msg: dict, profile_name: str | None):
         try:
             await wa.mark_read(msg["id"])
             images = []
-            for kind, mid in media_ids[:3]:
+            for kind, mid in media_ids[:4]:
+                if kind == "bytes":
+                    images.append(mid)
+                    continue
                 m = await wa.download_media(mid)
                 if not m:
+                    print(f"...{phone[-4:]}: ma 9dertch njbed {kind}")
+                    batch += f"\n[Système: {kind} dyal lclient ma tchargach — tleb mno y3awd ysiftha]"
                     continue
                 if kind == "image":
                     images.append(m)

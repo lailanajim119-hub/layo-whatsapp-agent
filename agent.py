@@ -103,6 +103,18 @@ def categories_summary() -> str:
             + "\nLIVRAISON: " + " | ".join(str(v) for v in d.values()))
 
 
+def product_from_url(url: str) -> dict | None:
+    """Lien dyal site (layoaccessoires.ma/produit/xxx) → lmontouj."""
+    if "layoaccessoires" not in url:
+        return None
+    u = url.split("?")[0].rstrip("/")
+    for p in PRODUCTS.values():
+        if p.get("url") and p["url"].split("?")[0].rstrip("/") == u:
+            return p
+    slug = u.rsplit("/", 1)[-1]
+    return PRODUCTS.get(slug)
+
+
 def find_product_from_ad(referral: dict) -> str | None:
     """Kanl9aw lmontouj men l'pub li jat menha lclient (Click-to-WhatsApp)."""
     if not referral:
@@ -311,6 +323,8 @@ async def reply(phone: str, user_text: str, images: list[tuple[bytes, str]] | No
         merged.append({"role": "user", "content": results})
 
     final_text = "\n".join(dict.fromkeys(pieces)).strip()
+    if os.getenv("AGENT_MODE", "test") != "live":  # f test: nchoufo f logs chno dar
+        print(f"[TEST] client: {user_text[:200]!r} | tsawer: {len(images or [])} | jawab: {final_text[:300]!r}")
     if final_text:
         await wa.send_text(phone, final_text)
         db.add_message(phone, "assistant", final_text)

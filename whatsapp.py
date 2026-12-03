@@ -115,6 +115,7 @@ async def download_media(media_id: str) -> tuple[bytes, str] | None:
             url = url.replace("https://lookaside.fbsbx.com", D360)
         f = await c.get(url, headers=AUTH)
         if f.status_code >= 400:
+            print("media download error", f.status_code, f.text[:150])
             return None
         return f.content, info.get("mime_type", "image/jpeg")
 
