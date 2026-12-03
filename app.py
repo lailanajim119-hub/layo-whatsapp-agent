@@ -150,8 +150,14 @@ def message_to_text(msg: dict) -> str:
     return f"[message type {t}]"
 
 
+AGENT_MODE = os.getenv("AGENT_MODE", "test")  # "test" = ghir TEST_NUMBERS | "live" = ga3 lclients
+TEST_NUMBERS = {n.strip() for n in os.getenv("TEST_NUMBERS", "").split(",") if n.strip()}
+
+
 async def handle_message(msg: dict, profile_name: str | None):
     phone = msg["from"]
+    if AGENT_MODE != "live" and phone not in TEST_NUMBERS:
+        return  # mode test: l'agent ma kayjawebch lclients l7a9i9iyin (l'équipe katjawb men tilifon)
     client = db.get_client(phone)
     if profile_name and not client.get("name"):
         db.update_client(phone, name=profile_name)
@@ -253,6 +259,8 @@ async def handle_woo_order(order: dict):
     if not phone:
         print("Commande sans téléphone:", order.get("id"))
         return
+    if AGENT_MODE != "live" and phone not in TEST_NUMBERS:
+        return  # mode test
     name = (billing.get("first_name", "") + " " + billing.get("last_name", "")).strip() or "client"
     items = ", ".join(f"{i.get('quantity', 1)}x {i.get('name', '')}" for i in order.get("line_items", []))
     total = f"{order.get('total', '')} {order.get('currency', 'MAD')}".replace("MAD", "dh")
