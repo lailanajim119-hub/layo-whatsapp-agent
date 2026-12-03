@@ -64,9 +64,28 @@ async def _catalog_loop():
         await asyncio.sleep(3600)
 
 
+FOLLOWUP_MINUTES = float(os.getenv("FOLLOWUP_MINUTES", "12"))
+
+
+async def _followup_loop():
+    """Kol d9i9a: clients li sktou ktar men FOLLOWUP_MINUTES → relance wa7da."""
+    while True:
+        await asyncio.sleep(60)
+        try:
+            for phone in db.followup_candidates(FOLLOWUP_MINUTES * 60):
+                if AGENT_MODE != "live" and phone not in TEST_NUMBERS:
+                    continue
+                db.mark_followup(phone)
+                await agent.follow_up(phone)
+                print(f"relance → ...{phone[-4:]}")
+        except Exception as e:
+            print("followup error:", repr(e)[:200])
+
+
 @app.on_event("startup")
 async def _startup():
     asyncio.create_task(_catalog_loop())
+    asyncio.create_task(_followup_loop())
     db.reset_human_pauses()  # mnin kaybda serveur, l'agent kayrje3 ykhdem m3a ga3 lclients
     # Kanrbtou webhook dyal 360dialog automatiquement (Railway kay3ti RAILWAY_PUBLIC_DOMAIN)
     domain = os.getenv("RAILWAY_PUBLIC_DOMAIN")
@@ -226,6 +245,7 @@ async def handle_message(msg: dict, profile_name: str | None):
         db.add_message(phone, "user", text)
         return
 
+    db.update_client(phone, followup_done=0)
     pending[phone].append(text)
     if msg.get("type") == "image":
         pending_images[phone].append(("image", msg["image"]["id"]))

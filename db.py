@@ -28,6 +28,10 @@ def init():
             phone TEXT, source TEXT, data TEXT, status TEXT, ts REAL);
         CREATE TABLE IF NOT EXISTS seen (msg_id TEXT PRIMARY KEY);
         """)
+        try:
+            c.execute("ALTER TABLE clients ADD COLUMN followup_done INTEGER DEFAULT 0")
+        except sqlite3.OperationalError:
+            pass
 
 
 def already_seen(msg_id: str) -> bool:
@@ -98,3 +102,23 @@ def save_order(phone: str, source: str, data: dict, status: str = "confirmee") -
 def reset_human_pauses():
     with conn() as c:
         c.execute("UPDATE clients SET human_until=0 WHERE human_until>0")
+
+
+def followup_candidates(min_wait: float, max_age: float = 20 * 3600) -> list[str]:
+    """Clients li l'agent jawbhom w homa sktou (ma tsjlat 7ta commande, ma tsiftat lihom relance)."""
+    now = time.time()
+    with conn() as c:
+        rows = c.execute("""
+            SELECT m.phone, m.role, m.ts FROM messages m
+            JOIN (SELECT phone, MAX(id) mid FROM messages GROUP BY phone) last ON last.mid = m.id
+            JOIN clients cl ON cl.phone = m.phone
+            WHERE m.role='assistant' AND m.ts < ? AND m.ts > ?
+              AND COALESCE(cl.followup_done,0)=0 AND COALESCE(cl.human_until,0) < ?
+              AND m.phone NOT IN (SELECT phone FROM orders)
+              AND m.phone IN (SELECT phone FROM messages WHERE role='user' AND ts > ?)
+        """, (now - min_wait, now - max_age, now, now - 23 * 3600)).fetchall()
+    return [r["phone"] for r in rows]
+
+
+def mark_followup(phone: str):
+    update_client(phone, followup_done=1)

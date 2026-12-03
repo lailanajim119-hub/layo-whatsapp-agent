@@ -277,13 +277,12 @@ async def reply(phone: str, user_text: str, images: list[tuple[bytes, str]] | No
         merged[-1] = {"role": "user", "content": blocks}
 
     system = build_system(phone)
-    final_text = ""
+    pieces: list[str] = []
     for _ in range(8):  # max tool rounds
         resp = await client.messages.create(
-            model=MODEL, max_tokens=1000, system=system, tools=TOOLS, messages=merged)
-        texts = [b.text for b in resp.content if b.type == "text" and b.text.strip()]
-        if texts:
-            final_text = "\n".join(texts).strip()
+            model=MODEL, max_tokens=400, system=system, tools=TOOLS, messages=merged)
+        texts = [b.text.strip() for b in resp.content if b.type == "text" and b.text.strip()]
+        pieces += texts
         if resp.stop_reason != "tool_use":
             break
         merged.append({"role": "assistant", "content": [b.model_dump() for b in resp.content]})
@@ -293,12 +292,24 @@ async def reply(phone: str, user_text: str, images: list[tuple[bytes, str]] | No
                 out = await run_tool(phone, b.name, b.input)
                 results.append({"type": "tool_result", "tool_use_id": b.id, "content": out})
         merged.append({"role": "user", "content": results})
-        if texts:  # sift text li kteb qbel tools (mital: "hahoma tsawer")
-            await wa.send_text(phone, final_text)
-            db.add_message(phone, "assistant", final_text)
-            final_text = ""
 
+    # Message wa7ed f lekher (bla tkrar), machi bzzaf dyal messages
+    final_text = "\n".join(dict.fromkeys(pieces)).strip()
     if final_text:
         await wa.send_text(phone, final_text)
         db.add_message(phone, "assistant", final_text)
     return final_text or None
+
+
+FOLLOWUPS = [
+    "Ina modele 3jbek svp ? 😊",
+    "Wach 3jbatek chi wa7da ? Ila bghiti nsift lik tsawer okhrin goul lia 😊",
+]
+
+
+async def follow_up(phone: str) -> None:
+    """Relance wa7da mor ma lclient ysket (bla Claude → rkhisa w dghya)."""
+    import random
+    text = random.choice(FOLLOWUPS)
+    await wa.send_text(phone, text)
+    db.add_message(phone, "assistant", text)
