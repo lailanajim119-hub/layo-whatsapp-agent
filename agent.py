@@ -146,6 +146,23 @@ def pop_pending(pid: str) -> list[str]:
     return phones
 
 
+PUBS = os.path.join(VIDEO_DIR, "pubs.json")
+
+
+def pubs() -> dict:
+    try:
+        return json.load(open(PUBS))
+    except Exception:
+        return {}
+
+
+def add_pub(key: str, pid: str) -> None:
+    os.makedirs(VIDEO_DIR, exist_ok=True)
+    d = pubs()
+    d[key] = pid
+    json.dump(d, open(PUBS, "w"))
+
+
 def add_video(pid: str, data: bytes) -> str:
     os.makedirs(VIDEO_DIR, exist_ok=True)
     lib = video_lib()

@@ -81,6 +81,26 @@ async def save_team_video(msg: dict, phone: str) -> bool:
     return True
 
 
+async def save_team_pub(msg: dict, phone: str) -> bool:
+    """L'équipe katsift: '#pub <lien Instagram/Facebook> <lien site>' → l'agent y3ref dima had lpub."""
+    if phone != OWNER or msg.get("type") != "text":
+        return False
+    body = msg["text"]["body"].strip()
+    if not body.lower().startswith("#pub"):
+        return False
+    urls = links.find_urls(body)
+    site = next((u for u in urls if "layoaccessoires" in u), None)
+    pub = next((u for u in urls if "layoaccessoires" not in u), None)
+    prod = agent.product_from_url(site) if site else None
+    if not (pub and prod):
+        await wa.send_text(phone, "⚠️ Sift b had chkel:\n#pub <lien Instagram/Facebook> <lien dyal lmontouj f site>")
+        return True
+    agent.add_pub(links.pub_key(pub), prod["id"])
+    await wa.send_text(phone, f"✅ Pub tsjlat → {prod['name']} ({prod.get('price', '')} dh)\n"
+                              f"Ay client ysift had lien, l'agent ghadi y3ref lmodèle w ttaman direct 💪")
+    return True
+
+
 @app.get("/media/{fname}")
 async def media_file(fname: str):
     from fastapi.responses import FileResponse
@@ -259,7 +279,7 @@ async def handle_message(msg: dict, profile_name: str | None):
         print(f"mode test: ma jawbtch ...{phone[-4:]} (test numbers: {[n[-4:] for n in TEST_NUMBERS]})")
         return  # mode test: l'agent ma kayjawebch lclients l7a9i9iyin (l'équipe katjawb men tilifon)
     print(f"msg men ...{phone[-4:]} type={msg.get('type')}")
-    if await save_team_video(msg, phone):
+    if await save_team_video(msg, phone) or await save_team_pub(msg, phone):
         return
     client = db.get_client(phone)
     if profile_name and not client.get("name"):
@@ -291,12 +311,24 @@ async def handle_message(msg: dict, profile_name: str | None):
             text += f"\n[Lien dyal site = had lmontouj: {agent.product_line(prod)}]"
             db.update_client(phone, product_id=prod["id"])
             continue
+        pid = agent.pubs().get(links.pub_key(url))
+        if pid and pid in agent.PRODUCTS:  # pub/post li l'équipe rbtatha b lmodèle (#pub)
+            prod = agent.PRODUCTS[pid]
+            text += f"\n[Lien dyal pub/post dyalna = had lmontouj: {agent.product_line(prod)}]"
+            db.update_client(phone, product_id=pid)
+            continue
         pv = await links.preview(url)
         bits = [b for b in (pv["title"], pv["description"]) if b]
-        text += "\n[Lien: " + (" | ".join(bits) if bits else "ma t9rach") + \
-                (" — tswira dyalo lteht]" if pv["image"] else "]")
         if pv["image"]:
             extra_images.append(pv["image"])
+        if bits or pv["image"]:
+            text += "\n[Lien (pub/post dyalna): " + (" | ".join(bits) or "-") + \
+                    (" — tswira dyalo lteht. 9arenha m3a catalogue b search_products + view_product_images]"
+                     if pv["image"] else " — l9a lmodèle b search_products (taman/catégorie li f texte)]")
+        else:
+            text += ("\n[Système: lclient sift lien dyal pub/post walakin ma tchargach. 3OMREK MA TGOUL "
+                     "'ma9dertch nchouf lien' wla 'sift capture'. Dir handoff_to_human (reason: lien ma tchargach) "
+                     "w goul ghir: 'Marhba bik ❤️ daba nsiftlek ttaman 😊']")
 
     # Bouttonat dyal message commande site: Confirmer / Annuler / Aide
     action = order_action(msg, text)
