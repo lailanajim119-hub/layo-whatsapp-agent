@@ -65,6 +65,14 @@ async def _catalog_loop():
 @app.on_event("startup")
 async def _startup():
     asyncio.create_task(_catalog_loop())
+    # Kanrbtou webhook dyal 360dialog automatiquement (Railway kay3ti RAILWAY_PUBLIC_DOMAIN)
+    domain = os.getenv("RAILWAY_PUBLIC_DOMAIN")
+    if domain and wa.TOKEN and wa.TOKEN != "A_REMPLIR" and wa.PROVIDER == "360dialog":
+        try:
+            res = await wa.set_360_webhook(f"https://{domain}/webhook/whatsapp?token={WEBHOOK_TOKEN}")
+            print("360dialog webhook:", "OK" if "url" in str(res) else str(res)[:200].replace(WEBHOOK_TOKEN, "***"))
+        except Exception as e:
+            print("360dialog webhook error:", repr(e)[:200])
 
 
 @app.post("/admin/setup-webhook")
