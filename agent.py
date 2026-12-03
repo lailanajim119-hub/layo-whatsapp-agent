@@ -55,7 +55,7 @@ def catalog_text() -> str:
     return "\n".join(lines)
 
 
-def catalog_thumbnails(limit: int = 20) -> list[dict]:
+def catalog_thumbnails(limit: int = 12) -> list[dict]:
     """Tswira wa7da l kol montouj bach Claude y9aren m3a tswira dyal lclient."""
     blocks = []
     for p in CATALOG["products"]:
@@ -161,17 +161,23 @@ async def run_tool(phone: str, name: str, args: dict) -> str:
     return "Tool ma ma3roufch."
 
 
-def build_system(phone: str) -> str:
+def build_system(phone: str) -> list[dict]:
     c = db.get_client(phone)
     ctx = []
     if c.get("ad_info"):
         ctx.append(f"Had lclient ja men pub: {c['ad_info']}")
     if c.get("product_id") and c["product_id"] in PRODUCTS:
         ctx.append(f"Lmontouj li mhtam bih: {PRODUCTS[c['product_id']]['name']} (id={c['product_id']})")
-    return (SYSTEM_TEMPLATE
-            .replace("{{STORE_NAME}}", CATALOG.get("store_name", ""))
-            .replace("{{CATALOG}}", catalog_text())
-            .replace("{{CLIENT_CONTEXT}}", "\n".join(ctx) or "Ma kayn walo."))
+    # Jouj blocs: wa7ed tabet (instructions + catalogue) f cache → 95-97% rkhes,
+    # w wa7ed sghir kaytbeddel 3la 7sab lclient.
+    static = (SYSTEM_TEMPLATE
+              .replace("{{STORE_NAME}}", CATALOG.get("store_name", ""))
+              .replace("{{CATALOG}}", catalog_text())
+              .replace("{{CLIENT_CONTEXT}}", "(chouf l'bloc 'MA3LOUMAT 3LA HAD LCLIENT' lteht)"))
+    return [
+        {"type": "text", "text": static, "cache_control": {"type": "ephemeral"}},
+        {"type": "text", "text": "MA3LOUMAT 3LA HAD LCLIENT:\n" + ("\n".join(ctx) or "Ma kayn walo.")},
+    ]
 
 
 async def reply(phone: str, user_text: str, images: list[tuple[bytes, str]] | None = None) -> str | None:
