@@ -132,3 +132,15 @@ def followup_candidates(min_wait: float, max_age: float = 20 * 3600) -> list[str
 
 def mark_followup(phone: str):
     update_client(phone, followup_done=1)
+
+
+def list_orders(source: str = "whatsapp", limit: int = 200) -> list[dict]:
+    with conn() as c:
+        c.row_factory = sqlite3.Row
+        rows = c.execute("SELECT * FROM orders WHERE source=? ORDER BY ts DESC LIMIT ?", (source, limit)).fetchall()
+    return [dict(r) | {"data": json.loads(r["data"] or "{}")} for r in rows]
+
+
+def set_order_status(oid: int, status: str) -> None:
+    with conn() as c:
+        c.execute("UPDATE orders SET status=? WHERE id=?", (status, oid))

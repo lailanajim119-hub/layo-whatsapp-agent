@@ -375,6 +375,62 @@ async def handle_message(msg: dict, profile_name: str | None):
                 await wa.notify_owner(OWNER, f"⚠️ Error m3a client {phone}: {e!r}"[:900])
 
 
+# ------------------------------------------------- Page dyal commandes mconfirmyin
+def _key_ok(key: str) -> bool:
+    k = os.getenv("ADMIN_KEY", "")
+    return bool(k) and hmac.compare_digest(key or "", k)
+
+
+@app.get("/commandes")
+async def commandes_page(key: str = ""):
+    from fastapi.responses import HTMLResponse
+    import html as h
+    if not _key_ok(key):
+        return Response(status_code=401)
+    rows = []
+    for o in db.list_orders("whatsapp"):
+        d = o["data"]
+        items = ", ".join(f"{i.get('quantity', 1)}x {agent.PRODUCTS.get(i.get('product_id'), {}).get('name', i.get('product_id'))}"
+                          f"{' (' + i['option'] + ')' if i.get('option') else ''}" for i in d.get("items", []))
+        new = o["status"] == "confirmee"
+        btn = (f'<form method="post" action="/commandes/{o["id"]}/done?key={h.escape(key)}">'
+               f'<button>✅ Dkhlat Ameex</button></form>') if new else "✔️ Ameex"
+        rows.append((new, time.strftime("%d/%m %H:%M", time.localtime(o["ts"])), f"WA-{o['id']}",
+                     d.get("full_name", ""), d.get("phone", ""), d.get("city", ""), d.get("address", ""),
+                     items, d.get("total", ""), f"+{o['phone']}", btn))
+    for w in await woo.list_orders("confirmee"):
+        s = w.get("shipping") or {}
+        bi = w.get("billing") or {}
+        items = ", ".join(f"{i['quantity']}x {i['name']}" for i in w.get("line_items", []))
+        rows.append((True, w.get("date_created", "")[5:16].replace("T", " "), f"Site #{w['id']}",
+                     f"{bi.get('first_name', '')} {bi.get('last_name', '')}", bi.get("phone", ""),
+                     s.get("city") or bi.get("city", ""), s.get("address_1") or bi.get("address_1", ""),
+                     items, w.get("total", ""), "", "→ Terminée f site mor Ameex"))
+    trs = "".join(
+        f'<tr class="{"new" if r[0] else "old"}">' + "".join(
+            f"<td>{c if i == 9 else h.escape(str(c))}</td>" for i, c in enumerate(r[1:])) + "</tr>"
+        for r in sorted(rows, key=lambda r: not r[0]))
+    n = sum(1 for r in rows if r[0])
+    return HTMLResponse(f"""<!DOCTYPE html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Commandes Layo</title>
+<style>body{{font-family:-apple-system,sans-serif;margin:12px;background:#f6f6f6}}h1{{font-size:20px}}
+table{{border-collapse:collapse;width:100%;background:#fff;font-size:13px}}td,th{{border:1px solid #ddd;padding:6px;text-align:left}}
+th{{background:#111;color:#fff}}tr.new{{background:#eaf3ff}}tr.old{{color:#888}}button{{background:#2271b1;color:#fff;border:0;
+padding:6px 10px;border-radius:6px}}</style></head><body>
+<h1>🆕 Nouvelles commandes confirmées : {n}</h1>
+<table><tr><th>Date</th><th>Réf</th><th>Nom</th><th>Tél</th><th>Ville</th><th>Adresse</th><th>Produits</th>
+<th>Total</th><th>WhatsApp</th><th>Ameex</th></tr>{trs}</table></body></html>""")
+
+
+@app.post("/commandes/{oid}/done")
+async def commande_done(oid: int, key: str = ""):
+    from fastapi.responses import RedirectResponse
+    if not _key_ok(key):
+        return Response(status_code=401)
+    db.set_order_status(oid, "ameex")
+    return RedirectResponse(f"/commandes?key={key}", status_code=303)
+
+
 # ------------------------------------------------- Admin (mol lma7al kayt7akkem)
 @app.post("/admin/human/{phone}")
 def take_over(phone: str, request: Request):
