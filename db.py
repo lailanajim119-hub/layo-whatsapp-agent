@@ -92,6 +92,16 @@ def confirm_last_site_order(phone: str) -> int | None:
         return r["id"]
 
 
+def cancel_last_site_order(phone: str) -> int | None:
+    with conn() as c:
+        r = c.execute("SELECT id FROM orders WHERE phone=? AND source='site' AND status IN "
+                      "('en_attente_confirmation','confirmee') ORDER BY id DESC LIMIT 1", (phone,)).fetchone()
+        if not r:
+            return None
+        c.execute("UPDATE orders SET status='annulee' WHERE id=?", (r["id"],))
+        return r["id"]
+
+
 def save_order(phone: str, source: str, data: dict, status: str = "confirmee") -> int:
     with conn() as c:
         cur = c.execute("INSERT INTO orders(phone, source, data, status, ts) VALUES (?,?,?,?,?)",

@@ -251,14 +251,30 @@ async def handle_message(msg: dict, profile_name: str | None):
         if pv["image"]:
             extra_images.append(pv["image"])
 
-    # Clic 3la "Je confirme ✅" f template dyal commande site
-    if msg.get("type") in ("button", "interactive", "text") and text.strip().lower().startswith("je confirme"):
+    # Bouttonat dyal message commande site: Confirmer / Annuler / Aide
+    action = order_action(msg, text)
+    if action == "confirm":
         oid = db.confirm_last_site_order(phone)
         if oid:
-            text += f"\n[Système: commande site #{oid} t2keddat automatiquement. Ma tsta3melch save_order. " \
-                    f"Chker lclient w goul lih twaslo f 24-48h.]"
+            await wa.send_text(phone, "Merci pour votre commande et bienvenue encore une fois chez Layo ❤️\n"
+                                      "Twaslk f 24-48h incha1alh 🚚")
+            db.add_message(phone, "user", text)
+            db.add_message(phone, "assistant", f"[Commande #{oid} t2keddat] Merci… Twaslk f 24-48h")
             if OWNER:
-                await wa.notify_owner(OWNER, f"✅ Commande site #{oid} confirmée par {phone}")
+                await wa.notify_owner(OWNER, f"✅ Commande site #{oid} confirmée par +{phone}")
+            return
+    if action == "cancel":
+        oid = db.cancel_last_site_order(phone)
+        if oid:
+            await wa.send_text(phone, "Safi, la commande t-annulat 🙏\nIla bghiti chi modèle akhor ana hna ❤️")
+            db.add_message(phone, "user", text)
+            db.add_message(phone, "assistant", f"[Commande #{oid} t-annulat]")
+            if OWNER:
+                await wa.notify_owner(OWNER, f"❌ Commande site #{oid} annulée par +{phone}")
+            return
+    if action == "help":
+        text += "\n[Système: lclient clicka 3la 'Aide' f message dyal commande site — sowlo b drafa chno bgha " \
+                "ybeddel (modèle, couleur, adresse…) w 3awno. Ila 7tajiti, handoff_to_human.]"
 
     # Mol lma7al khda lmo7adata → l'agent kaysket (ghir kaysjjel)
     if db.is_human_mode(phone):
@@ -352,6 +368,34 @@ async def woo_order(request: Request, bg: BackgroundTasks):
     return {"ok": True}
 
 
+ORDER_BUTTONS = [("confirm", "✅ Confirmer | تأكيد"), ("cancel", "❌ Annuler | إلغاء"), ("help", "💬 Aide | مساعدة")]
+
+
+def order_message(name: str, items: str, total: str) -> str:
+    return (f"Bonjour {name} 👋\nMerci pour votre commande chez Layo Accessoires ! 🛍️✨\n"
+            f"Nous l'avons bien reçue et elle est en cours de traitement.\n\n"
+            f"📦 Commande : {items}\n💰 Total : {total}\n"
+            f"🚚 Livraison gratuite partout au Maroc en 24h-48h\n💵 Paiement à la livraison\n\n"
+            f"Merci de confirmer votre commande en cliquant sur un bouton ci-dessous 👇")
+
+
+def order_action(msg: dict, text: str) -> str | None:
+    """Wach lclient clicka 3la boutton dyal commande? → confirm / cancel / help."""
+    if msg.get("type") == "interactive":
+        rid = (msg["interactive"].get("button_reply") or {}).get("id")
+        if rid in ("confirm", "cancel", "help"):
+            return rid
+    t = text.strip().lower()
+    if msg.get("type") in ("button", "interactive", "text") and len(t) < 40:
+        if "confirm" in t or "تأكيد" in t or "أؤكد" in t:
+            return "confirm"
+        if "annul" in t or "إلغاء" in t:
+            return "cancel"
+        if msg.get("type") != "text" and ("aide" in t or "مساعدة" in t or "modifier" in t):
+            return "help"
+    return None
+
+
 async def handle_woo_order(order: dict):
     billing = order.get("billing", {})
     phone = wa.normalize_phone(billing.get("phone", ""))
@@ -371,11 +415,8 @@ async def handle_woo_order(order: dict):
     res = await wa.send_template(phone, ORDER_TEMPLATE, ORDER_TEMPLATE_LANG, params)
     if "error" in res:  # template mazal ma t9blch → ila kayna window ma7loula nsifto text 3adi
         print("template error, kanjarbo text:", str(res)[:200])
-        await wa.send_text(phone, (
-            f"Bonjour {name},\nMerci pour votre commande sur Layo Accessoires ! Nous l'avons bien reçue "
-            f"et elle est en cours de traitement.\n\nCommande : {items}\nTotal : {total} - livraison gratuite, "
-            f"paiement à la livraison\nLivraison sous 24 à 48h maximum.\n\n"
-            f"Merci de confirmer votre commande en répondant « Je confirme » 🙏"))
+        await wa.send_buttons(phone, order_message(name, items, total), ORDER_BUTTONS,
+                              footer="Layo Accessoires - layoaccessoires.ma")
     print(f"commande site #{order.get('id')} → message tsift l ...{phone[-4:]}")
 
     db.save_order(phone, "site", {

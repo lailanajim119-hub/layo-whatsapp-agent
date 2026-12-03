@@ -81,6 +81,15 @@ async def send_video(to: str, url: str, caption: str = "") -> dict:
     return await _post({"to": to, "type": "video", "video": body})
 
 
+async def send_buttons(to: str, body: str, buttons: list[tuple[str, str]], footer: str = "") -> dict:
+    """Message b bouttonat (max 3, titre ≤ 20 caractères). Kaykhdem ghir f window dyal 24h."""
+    inter = {"type": "button", "body": {"text": body[:1024]},
+             "action": {"buttons": [{"type": "reply", "reply": {"id": i, "title": t[:20]}} for i, t in buttons[:3]]}}
+    if footer:
+        inter["footer"] = {"text": footer[:60]}
+    return await _post({"to": to, "type": "interactive", "interactive": inter})
+
+
 async def send_sticker(to: str, url: str) -> dict:
     return await _post({"to": to, "type": "sticker", "sticker": {"link": url}})
 
