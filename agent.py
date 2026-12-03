@@ -185,6 +185,27 @@ def product_from_url(url: str) -> dict | None:
     return PRODUCTS.get(slug)
 
 
+def product_from_retailer(rid: str) -> dict | None:
+    """Produit men catalogue WhatsApp/Meta (retailer_id) → lmontouj f site.
+    Meta for WooCommerce kaydir retailer_id b7al 'SKU_123' wla 'wc_post_id_123' (123 = id f WooCommerce)."""
+    rid = str(rid or "").strip()
+    if not rid:
+        return None
+    for p in PRODUCTS.values():
+        if p.get("sku") and str(p["sku"]).lower() == rid.lower():
+            return p
+    m = re.search(r"(\d+)$", rid)
+    if m:
+        wid = int(m.group(1))
+        for p in PRODUCTS.values():
+            if p.get("woo_id") == wid:
+                return p
+    for p in PRODUCTS.values():
+        if p.get("sku") and str(p["sku"]).lower() in rid.lower():
+            return p
+    return None
+
+
 def find_product_from_ad(referral: dict) -> str | None:
     """Kanl9aw lmontouj men l'pub li jat menha lclient (Click-to-WhatsApp)."""
     if not referral:

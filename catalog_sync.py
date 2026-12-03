@@ -59,6 +59,7 @@ def build() -> dict:
         item = {
             "id": pid,
             "woo_id": p["id"],
+            "sku": p.get("sku", ""),
             "name": p["name"],
             "price": f"{price} dhs" if price else "",
             "regular_price": f"{p['regular_price']} dhs" if p.get("regular_price") else "",

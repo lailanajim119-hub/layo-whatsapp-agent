@@ -269,6 +269,17 @@ def message_to_text(msg: dict) -> str:
         return f"[Lclient sift location: {loc.get('name','')} {loc.get('address','')} ({loc.get('latitude')},{loc.get('longitude')})]"
     if t == "sticker":
         return "[sticker]"
+    if t == "order":  # panier men catalogue WhatsApp
+        o = msg["order"]
+        print("commande catalogue WhatsApp:", [i.get("product_retailer_id") for i in o.get("product_items", [])])
+        lines = []
+        for it in o.get("product_items", []):
+            p = agent.product_from_retailer(it.get("product_retailer_id"))
+            desc = agent.product_line(p) if p else f"retailer_id={it.get('product_retailer_id')} (ma l9itouch f site)"
+            lines.append(f"{it.get('quantity', 1)}x {desc} — taman f catalogue: {it.get('item_price')} {it.get('currency', '')}")
+        return ("[Lclient sift COMMANDE men catalogue WhatsApp: " + " | ".join(lines) +
+                (f" | message: {o.get('text')}" if o.get("text") else "") +
+                ". Lmodèle ma3rouf → jawb ghir b M5 (Pour confirmer : khli lya numero + adresse de livraison 🙏).]")
     return f"[message type {t}]"
 
 
@@ -304,6 +315,14 @@ async def handle_message(msg: dict, profile_name: str | None):
                 extra_images.append(got)
 
     text = message_to_text(msg)
+    rp = (msg.get("context") or {}).get("referred_product")
+    if rp:  # lclient kaysowl 3la produit men catalogue WhatsApp
+        p = agent.product_from_retailer(rp.get("product_retailer_id"))
+        if p:
+            db.update_client(phone, product_id=p["id"])
+            text += f"\n[Lclient kaysowl 3la had lmontouj men catalogue WhatsApp: {agent.product_line(p)}]"
+        else:
+            text += f"\n[Lclient kaysowl 3la produit men catalogue WhatsApp (retailer_id={rp.get('product_retailer_id')}) — ma l9itouch f site]"
     if msg.get("type") == "audio":
         media = await wa.download_media(msg["audio"]["id"])
         heard = await transcribe(*media) if media else None
