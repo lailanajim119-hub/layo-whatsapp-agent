@@ -252,7 +252,7 @@ async def handle_message(msg: dict, profile_name: str | None):
             extra_images.append(pv["image"])
 
     # Clic 3la "Je confirme ✅" f template dyal commande site
-    if msg.get("type") in ("button", "interactive") and text.lower().startswith("je confirme"):
+    if msg.get("type") in ("button", "interactive", "text") and text.strip().lower().startswith("je confirme"):
         oid = db.confirm_last_site_order(phone)
         if oid:
             text += f"\n[Système: commande site #{oid} t2keddat automatiquement. Ma tsta3melch save_order. " \
@@ -366,7 +366,15 @@ async def handle_woo_order(order: dict):
 
     # TODO: n3ewdo l'ordre dyal params 3la 7sab template li ghadi ndiro
     params = [name, items, total]
-    await wa.send_template(phone, ORDER_TEMPLATE, ORDER_TEMPLATE_LANG, params)
+    res = await wa.send_template(phone, ORDER_TEMPLATE, ORDER_TEMPLATE_LANG, params)
+    if "error" in res:  # template mazal ma t9blch → ila kayna window ma7loula nsifto text 3adi
+        print("template error, kanjarbo text:", str(res)[:200])
+        await wa.send_text(phone, (
+            f"Bonjour {name},\nMerci pour votre commande sur Layo Accessoires ! Nous l'avons bien reçue "
+            f"et elle est en cours de traitement.\n\nCommande : {items}\nTotal : {total} - livraison gratuite, "
+            f"paiement à la livraison\nLivraison sous 24 à 48h maximum.\n\n"
+            f"Merci de confirmer votre commande en répondant « Je confirme » 🙏"))
+    print(f"commande site #{order.get('id')} → message tsift l ...{phone[-4:]}")
 
     db.save_order(phone, "site", {
         "woo_id": order.get("id"), "name": name, "items": items, "total": total,
