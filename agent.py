@@ -282,8 +282,8 @@ async def reply(phone: str, user_text: str, images: list[tuple[bytes, str]] | No
         resp = await client.messages.create(
             model=MODEL, max_tokens=400, system=system, tools=TOOLS, messages=merged)
         texts = [b.text.strip() for b in resp.content if b.type == "text" and b.text.strip()]
-        pieces += texts
         if resp.stop_reason != "tool_use":
+            pieces = texts  # ghir ljawab lekhrani (l'kalam li 9bel tools = tafkir, ma kaytsiftch)
             break
         merged.append({"role": "assistant", "content": [b.model_dump() for b in resp.content]})
         results = []
@@ -293,7 +293,6 @@ async def reply(phone: str, user_text: str, images: list[tuple[bytes, str]] | No
                 results.append({"type": "tool_result", "tool_use_id": b.id, "content": out})
         merged.append({"role": "user", "content": results})
 
-    # Message wa7ed f lekher (bla tkrar), machi bzzaf dyal messages
     final_text = "\n".join(dict.fromkeys(pieces)).strip()
     if final_text:
         await wa.send_text(phone, final_text)
