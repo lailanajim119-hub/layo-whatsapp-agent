@@ -371,12 +371,19 @@ async def woo_order(request: Request, bg: BackgroundTasks):
 ORDER_BUTTONS = [("confirm", "✅ Confirmer | تأكيد"), ("cancel", "❌ Annuler | إلغاء"), ("help", "💬 Aide | مساعدة")]
 
 
-def order_message(name: str, items: str, total: str) -> str:
-    return (f"Bonjour {name} 👋\nMerci pour votre commande chez Layo Accessoires ! 🛍️✨\n"
-            f"Nous l'avons bien reçue et elle est en cours de traitement.\n\n"
-            f"📦 Commande : {items}\n💰 Total : {total}\n"
-            f"🚚 Livraison gratuite partout au Maroc en 24h-48h\n💵 Paiement à la livraison\n\n"
-            f"Merci de confirmer votre commande en cliquant sur un bouton ci-dessous 👇")
+def order_message(name: str, items: list[str], total: str) -> str:
+    lines = "\n".join(f"• {i}" for i in items) or "•"
+    return (f"*Bonjour {name}* 👋\n\n"
+            f"Merci pour votre commande chez *Layo Accessoires* 🛍️✨\n"
+            f"Nous l'avons bien reçue ✅\n\n"
+            f"━━━━━━━━━━━━━━\n"
+            f"📦 *Votre commande :*\n{lines}\n\n"
+            f"💰 *Total :* {total}\n"
+            f"━━━━━━━━━━━━━━\n\n"
+            f"🚚 Livraison *gratuite* partout au Maroc\n"
+            f"⏱️ Délai : 24h - 48h\n"
+            f"💵 Paiement à la livraison\n\n"
+            f"👇 *Merci de confirmer votre commande :*")
 
 
 def order_action(msg: dict, text: str) -> str | None:
@@ -407,7 +414,8 @@ async def handle_woo_order(order: dict):
         print("  → mode test: had nmra machi f TEST_NUMBERS, ma tsift walo")
         return  # mode test
     name = (billing.get("first_name", "") + " " + billing.get("last_name", "")).strip() or "client"
-    items = ", ".join(f"{i.get('quantity', 1)}x {i.get('name', '')}" for i in order.get("line_items", []))
+    item_list = [f"{i.get('quantity', 1)}x {i.get('name', '')}" for i in order.get("line_items", [])]
+    items = ", ".join(item_list)
     total = f"{order.get('total', '')} {order.get('currency', 'MAD')}".replace("MAD", "dh")
 
     # TODO: n3ewdo l'ordre dyal params 3la 7sab template li ghadi ndiro
@@ -415,7 +423,7 @@ async def handle_woo_order(order: dict):
     res = await wa.send_template(phone, ORDER_TEMPLATE, ORDER_TEMPLATE_LANG, params)
     if "error" in res:  # template mazal ma t9blch → ila kayna window ma7loula nsifto text 3adi
         print("template error, kanjarbo text:", str(res)[:200])
-        await wa.send_buttons(phone, order_message(name, items, total), ORDER_BUTTONS,
+        await wa.send_buttons(phone, order_message(name, item_list, total), ORDER_BUTTONS,
                               footer="Layo Accessoires - layoaccessoires.ma")
     print(f"commande site #{order.get('id')} → message tsift l ...{phone[-4:]}")
 
