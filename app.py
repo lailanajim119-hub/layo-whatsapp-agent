@@ -51,9 +51,9 @@ async def save_team_video(msg: dict, phone: str) -> bool:
     if msg.get("type") != "video" or phone != OWNER:
         return False
     cap = (msg["video"].get("caption") or "").strip()
-    if not cap.lower().startswith("#video"):
+    if not (cap.lower().startswith("#video") or "layoaccessoires" in cap.lower()):
         return False
-    q = cap[6:].strip()
+    q = cap[6:].strip() if cap.lower().startswith("#video") else cap
     prod = None
     for url in links.find_urls(q):
         prod = agent.product_from_url(url) or prod
