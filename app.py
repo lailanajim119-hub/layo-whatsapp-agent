@@ -41,7 +41,7 @@ locks: dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
 # Petit délai pour regrouper les messages envoyés à la suite ("salam" / "chhal taman" / "?")
 pending: dict[str, list[str]] = defaultdict(list)
 pending_images: dict[str, list[str]] = defaultdict(list)
-DEBOUNCE_SECONDS = 4
+DEBOUNCE_SECONDS = 2
 
 
 @app.get("/")
@@ -67,6 +67,7 @@ async def _catalog_loop():
 @app.on_event("startup")
 async def _startup():
     asyncio.create_task(_catalog_loop())
+    db.reset_human_pauses()  # mnin kaybda serveur, l'agent kayrje3 ykhdem m3a ga3 lclients
     # Kanrbtou webhook dyal 360dialog automatiquement (Railway kay3ti RAILWAY_PUBLIC_DOMAIN)
     domain = os.getenv("RAILWAY_PUBLIC_DOMAIN")
     if domain and wa.TOKEN and wa.TOKEN != "A_REMPLIR" and wa.PROVIDER == "360dialog":
@@ -117,7 +118,8 @@ async def incoming(request: Request, bg: BackgroundTasks):
             # Mol lma7al jawb men tilifon (Coexistence) → l'agent kaysket m3a had lclient
             for echo in value.get("message_echoes", []):
                 to = echo.get("to")
-                if to:
+                ts = int(echo.get("timestamp") or 0)
+                if to and time.time() - ts < 300:  # ghir les messages jdad (machi l'archive)
                     db.update_client(to, human_until=time.time() + HUMAN_PAUSE_HOURS * 3600)
                     body_txt = (echo.get("text") or {}).get("body") or f"[{echo.get('type')}]"
                     db.add_message(to, "assistant", f"[L'équipe jawbat men tilifon]: {body_txt}")
@@ -186,8 +188,12 @@ TEST_NUMBERS = {n.strip() for n in os.getenv("TEST_NUMBERS", "").split(",") if n
 
 async def handle_message(msg: dict, profile_name: str | None):
     phone = msg["from"]
+    if time.time() - int(msg.get("timestamp") or time.time()) > 600:
+        return  # message 9dim (sync dyal l'archive)
     if AGENT_MODE != "live" and phone not in TEST_NUMBERS:
+        print(f"mode test: ma jawbtch ...{phone[-4:]} (test numbers: {[n[-4:] for n in TEST_NUMBERS]})")
         return  # mode test: l'agent ma kayjawebch lclients l7a9i9iyin (l'équipe katjawb men tilifon)
+    print(f"msg men ...{phone[-4:]} type={msg.get('type')}")
     client = db.get_client(phone)
     if profile_name and not client.get("name"):
         db.update_client(phone, name=profile_name)
@@ -216,6 +222,7 @@ async def handle_message(msg: dict, profile_name: str | None):
 
     # Mol lma7al khda lmo7adata → l'agent kaysket (ghir kaysjjel)
     if db.is_human_mode(phone):
+        print(f"...{phone[-4:]}: l'équipe khdat lmo7adata → l'agent sakt")
         db.add_message(phone, "user", text)
         return
 
@@ -243,7 +250,9 @@ async def handle_message(msg: dict, profile_name: str | None):
                     images += await asyncio.to_thread(video_frames, m[0])
             if any(k == "video" for k, _ in media_ids):
                 batch += "\n(Tsawer li lteht tjebdo men lvideo li sift lclient.)"
+            t0 = time.time()
             await agent.reply(phone, batch, images=images)
+            print(f"...{phone[-4:]}: jawb f {time.time() - t0:.1f}s")
         except Exception as e:  # ma nkhelliwch lclient bla jwab bla ma n3erfo
             print("agent error:", repr(e))
             if OWNER:

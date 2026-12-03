@@ -93,3 +93,8 @@ def save_order(phone: str, source: str, data: dict, status: str = "confirmee") -
         cur = c.execute("INSERT INTO orders(phone, source, data, status, ts) VALUES (?,?,?,?,?)",
                         (phone, source, json.dumps(data, ensure_ascii=False), status, time.time()))
         return cur.lastrowid
+
+
+def reset_human_pauses():
+    with conn() as c:
+        c.execute("UPDATE clients SET human_until=0 WHERE human_until>0")
