@@ -95,6 +95,15 @@ async def mark_read(message_id: str) -> None:
     await _post({"status": "read", "message_id": message_id})
 
 
+async def notify_owner(owner: str, text: str) -> dict:
+    """Notification l mol lma7al. Ila ma kantch window ma7loula (24h), kanst3emlo template 'notification_equipe'."""
+    res = await send_text(owner, text)
+    if "error" in res:
+        res = await send_template(owner, os.getenv("WA_NOTIFY_TEMPLATE", "notification_equipe"),
+                                  os.getenv("WA_ORDER_TEMPLATE_LANG", "fr"), [text[:900]])
+    return res
+
+
 async def set_360_webhook(url: str) -> dict:
     """Kat9ad l'URL dyal webhook f 360dialog (mra wa7da mor ma tdeployi)."""
     async with httpx.AsyncClient(timeout=30) as c:

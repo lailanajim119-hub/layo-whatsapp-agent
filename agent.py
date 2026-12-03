@@ -1,6 +1,13 @@
-"""Le cerveau: Claude + tools (envoyer photos/vidéos, enregistrer commande, passer au humain)."""
+"""Le cerveau: Claude + tools (9elleb f catalogue, chouf tsawer, sift media, sjjel commande, dewwez l bnadem).
+
+Lcatalogue fih ~1300 montouj → ma kan7ettouhch kaml f prompt. Claude kay9elleb fih b `search_products`.
+"""
+import base64
 import json
 import os
+import re
+import time
+import unicodedata
 from pathlib import Path
 
 from anthropic import AsyncAnthropic
@@ -10,61 +17,90 @@ import whatsapp as wa
 
 MODEL = os.getenv("CLAUDE_MODEL", "claude-fable-5-2")
 OWNER = os.getenv("OWNER_PHONE", "")
-client = AsyncAnthropic()
+client = AsyncAnthropic(timeout=60, max_retries=1)
 
 BASE_DIR = Path(__file__).parent
 SYSTEM_TEMPLATE = (BASE_DIR / "system_prompt.md").read_text(encoding="utf-8")
 CATALOG: dict = {}
 PRODUCTS: dict = {}
+_INDEX: dict = {}
 _catalog_mtime = 0.0
+
+
+def _norm(s: str) -> str:
+    s = unicodedata.normalize("NFKD", s or "").encode("ascii", "ignore").decode().lower()
+    return re.sub(r"[^a-z0-9 ]+", " ", s)
 
 
 def load_catalog():
     """Kay3awd y9ra catalog.json ila tbeddel (bla ma n3awdo nlanciw serveur)."""
-    global CATALOG, PRODUCTS, _catalog_mtime
+    global CATALOG, PRODUCTS, _INDEX, _catalog_mtime
     path = BASE_DIR / "catalog.json"
     m = path.stat().st_mtime
     if m != _catalog_mtime:
         CATALOG = json.loads(path.read_text(encoding="utf-8"))
         PRODUCTS = {p["id"]: p for p in CATALOG["products"]}
+        _INDEX = {pid: _norm(" ".join([p["name"], " ".join(p.get("categories", [])),
+                                        " ".join(p.get("options", [])), p.get("description", "")]))
+                  for pid, p in PRODUCTS.items()}
         _catalog_mtime = m
 
 
 load_catalog()
 
 
-def catalog_text() -> str:
-    lines = []
-    for p in CATALOG["products"]:
-        parts = [f"id={p['id']}", p["name"], f"Prix promo: {p.get('price','')}"]
-        if p.get("regular_price") and p["regular_price"] != p.get("price"):
-            parts.append(f"(avant {p['regular_price']})")
-        if p.get("bracelet_gratuit"):
-            parts.append("Avec bracelet gratuit")
-        if p.get("dernier_prix"):
-            parts.append(f"DERNIER PRIX (ghir ila tfawed bzzaf): {p['dernier_prix']}")
-        if p.get("options"):
-            parts.append("Couleurs: " + ", ".join(p["options"]))
-        parts.append("DISPONIBLE" if p.get("in_stock", True) else "RUPTURE")
-        if p.get("authenticite"):
-            parts.append(f"Authenticité: {p['authenticite']}")
-        parts.append(f"{len(p.get('images', []))} tsawer, {len(p.get('videos', []))} videos")
-        lines.append("- " + " | ".join(parts) + (f"\n  {p['description']}" if p.get("description") else ""))
+def _price_num(p: dict) -> float:
+    m = re.search(r"[\d.]+", p.get("price", "") or "")
+    return float(m.group()) if m else 0.0
+
+
+def product_line(p: dict) -> str:
+    parts = [f"id={p['id']}", p["name"], f"Prix promo: {p.get('price', '')}"]
+    if p.get("regular_price") and p["regular_price"] != p.get("price"):
+        parts.append(f"(avant {p['regular_price']})")
+    if p.get("bracelet_gratuit"):
+        parts.append("Avec bracelet gratuit")
+    if p.get("options"):
+        parts.append("Couleurs: " + ", ".join(p["options"]))
+    parts.append("DISPONIBLE" if p.get("in_stock", True) else "RUPTURE")
+    parts.append(f"{len(p.get('images', []))} tsawer, {len(p.get('videos', []))} videos")
+    if p.get("categories"):
+        parts.append("Cat: " + ", ".join(p["categories"]))
+    return " | ".join(parts)
+
+
+def search(query: str = "", max_price: float | None = None, min_price: float | None = None,
+           include_out_of_stock: bool = False, limit: int = 8) -> list[dict]:
+    words = [w for w in _norm(query).split() if len(w) > 1]
+    scored = []
+    for pid, p in PRODUCTS.items():
+        if not include_out_of_stock and not p.get("in_stock", True):
+            continue
+        price = _price_num(p)
+        if max_price and price and price > max_price:
+            continue
+        if min_price and price and price < min_price:
+            continue
+        text = _INDEX[pid]
+        name = _norm(p["name"])
+        score = sum((3 if w in name else 0) + (1 if w in text else 0) for w in words) if words else 1
+        if score:
+            scored.append((score, pid))
+    scored.sort(key=lambda x: -x[0])
+    return [PRODUCTS[pid] for _, pid in scored[:limit]]
+
+
+def categories_summary() -> str:
+    counts: dict[str, int] = {}
+    for p in CATALOG.get("products", []):
+        if p.get("in_stock", True):
+            for c in p.get("categories", []):
+                counts[c] = counts.get(c, 0) + 1
+    top = sorted(counts.items(), key=lambda x: -x[1])[:40]
+    n = sum(1 for p in CATALOG.get("products", []) if p.get("in_stock", True))
     d = CATALOG.get("delivery", {})
-    lines.append("\nLIVRAISON: " + " | ".join(str(v) for v in d.values()))
-    return "\n".join(lines)
-
-
-def catalog_thumbnails(limit: int = 12) -> list[dict]:
-    """Tswira wa7da l kol montouj bach Claude y9aren m3a tswira dyal lclient."""
-    blocks = []
-    for p in CATALOG["products"]:
-        if p.get("images") and p.get("in_stock", True):
-            blocks.append({"type": "text", "text": f"Catalogue id={p['id']} ({p['name']}):"})
-            blocks.append({"type": "image", "source": {"type": "url", "url": p["images"][0]}})
-        if len(blocks) >= limit * 2:
-            break
-    return blocks
+    return (f"{n} montouj disponible. Catégories: " + ", ".join(f"{c} ({k})" for c, k in top)
+            + "\nLIVRAISON: " + " | ".join(str(v) for v in d.values()))
 
 
 def find_product_from_ad(referral: dict) -> str | None:
@@ -79,14 +115,40 @@ def find_product_from_ad(referral: dict) -> str | None:
     for p in CATALOG["products"]:
         if any(k.lower() in text for k in p.get("ad_keywords", []) if k):
             return p["id"]
-    return None
+    hits = search(text, limit=1) if text.strip() else []
+    return hits[0]["id"] if hits else None
 
 
 TOOLS = [
     {
+        "name": "search_products",
+        "description": "9elleb f catalogue (marque, modèle, couleur, rjal/3yalat, matériau...). Kayrje3 7ta 8 montoujat "
+                       "b id, taman, couleurs, stock. Sta3melha DIMA 9bel ma t3ti taman wla tgoul wach chi 7aja kayna. "
+                       "Ila lclient sift tswira, wsef lmontre (marque/couleur/forme) w 9elleb biha.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "mital: 'armani doré femme', 'tissot homme cuir marron'"},
+                "max_price": {"type": "number"},
+                "min_price": {"type": "number"},
+                "include_out_of_stock": {"type": "boolean", "default": False},
+            },
+            "required": ["query"],
+        },
+    },
+    {
+        "name": "view_product_images",
+        "description": "Chouf b 3inik tsawer dyal 1-4 montoujat men catalogue (bach t9arenhom m3a tswira/video "
+                       "dyal lclient w t2ked ina modèle). Had tsawer ma kaytsiftouch l lclient.",
+        "input_schema": {
+            "type": "object",
+            "properties": {"product_ids": {"type": "array", "items": {"type": "string"}, "maxItems": 4}},
+            "required": ["product_ids"],
+        },
+    },
+    {
         "name": "send_product_media",
-        "description": "Sift tsawer wla videos dyal montouj l lclient. Sta3melha mnin ytleb tsawer/video, "
-                       "wla mnin ykoun ja men pub w ma3rafch lmontouj mzyan.",
+        "description": "Sift tsawer wla videos dyal montouj l lclient f WhatsApp.",
         "input_schema": {
             "type": "object",
             "properties": {
@@ -118,18 +180,33 @@ TOOLS = [
     },
     {
         "name": "handoff_to_human",
-        "description": "Dewwez lmo7adata l mol lma7al: client m3asseb, chi mochkil f commande, retour/remboursement, "
-                       "su2al ma3andekch jwab dyalo, wla client tleb yhder m3a bnadem.",
+        "description": "Dewwez lmo7adata l l'équipe: négociation dyal taman, client m3asseb, mochkil f commande, "
+                       "retour/remboursement, su2al ma3andekch jwab dyalo, wla client tleb yhder m3a bnadem.",
         "input_schema": {
             "type": "object",
             "properties": {"reason": {"type": "string"}},
             "required": ["reason"],
         },
+        "cache_control": {"type": "ephemeral"},
     },
 ]
 
 
-async def run_tool(phone: str, name: str, args: dict) -> str:
+async def run_tool(phone: str, name: str, args: dict):
+    if name == "search_products":
+        hits = search(args.get("query", ""), args.get("max_price"), args.get("min_price"),
+                      bool(args.get("include_out_of_stock")))
+        if not hits:
+            return "Walo. Jereb kelmat okhrin (marque wa7da, couleur, homme/femme) wla 9elleb bla max_price."
+        return "\n".join(product_line(p) for p in hits)
+    if name == "view_product_images":
+        blocks = []
+        for pid in args.get("product_ids", [])[:4]:
+            p = PRODUCTS.get(pid)
+            if p and p.get("images"):
+                blocks.append({"type": "text", "text": f"id={pid} — {p['name']}:"})
+                blocks.append({"type": "image", "source": {"type": "url", "url": p["images"][0]}})
+        return blocks or "Ma l9itch tsawer l had les ids."
     if name == "send_product_media":
         p = PRODUCTS.get(args["product_id"])
         if not p:
@@ -147,17 +224,16 @@ async def run_tool(phone: str, name: str, args: dict) -> str:
     if name == "save_order":
         oid = db.save_order(phone, "whatsapp", args)
         if OWNER:
-            items = ", ".join(f"{i.get('quantity',1)}x {PRODUCTS.get(i['product_id'], {}).get('name', i['product_id'])}"
-                              f"{' ('+i['option']+')' if i.get('option') else ''}" for i in args["items"])
-            await wa.send_text(OWNER, f"✅ Commande #{oid}\n{args['full_name']} - {args['phone']}\n"
-                                      f"{args['city']} - {args['address']}\n{items}\nTotal: {args.get('total','')}")
+            items = ", ".join(f"{i.get('quantity', 1)}x {PRODUCTS.get(i['product_id'], {}).get('name', i['product_id'])}"
+                              f"{' (' + i['option'] + ')' if i.get('option') else ''}" for i in args["items"])
+            await wa.notify_owner(OWNER, f"✅ Commande #{oid} | {args['full_name']} - {args['phone']} | "
+                                         f"{args['city']} - {args['address']} | {items} | Total: {args.get('total', '')}")
         return f"Commande #{oid} tsjlat."
     if name == "handoff_to_human":
-        import time
         db.update_client(phone, human_until=time.time() + float(os.getenv("HUMAN_PAUSE_HOURS", "6")) * 3600)
         if OWNER:
-            await wa.send_text(OWNER, f"🙋 Client {phone} y7taj bnadem: {args['reason']}")
-        return "Tdewwzat l mol lma7al. Goul l client b drija bli chi wa7ed ghadi yjawbo daba."
+            await wa.notify_owner(OWNER, f"🙋 Client +{phone} y7taj l'équipe: {args['reason']}")
+        return "Tdewwzat l l'équipe. Goul l client b drija bli chi wa7ed men l'équipe ghadi yjawbo daba."
     return "Tool ma ma3roufch."
 
 
@@ -167,12 +243,10 @@ def build_system(phone: str) -> list[dict]:
     if c.get("ad_info"):
         ctx.append(f"Had lclient ja men pub: {c['ad_info']}")
     if c.get("product_id") and c["product_id"] in PRODUCTS:
-        ctx.append(f"Lmontouj li mhtam bih: {PRODUCTS[c['product_id']]['name']} (id={c['product_id']})")
-    # Jouj blocs: wa7ed tabet (instructions + catalogue) f cache → 95-97% rkhes,
-    # w wa7ed sghir kaytbeddel 3la 7sab lclient.
+        ctx.append("Lmontouj li mhtam bih: " + product_line(PRODUCTS[c["product_id"]]))
     static = (SYSTEM_TEMPLATE
               .replace("{{STORE_NAME}}", CATALOG.get("store_name", ""))
-              .replace("{{CATALOG}}", catalog_text())
+              .replace("{{CATALOG}}", categories_summary())
               .replace("{{CLIENT_CONTEXT}}", "(chouf l'bloc 'MA3LOUMAT 3LA HAD LCLIENT' lteht)"))
     return [
         {"type": "text", "text": static, "cache_control": {"type": "ephemeral"}},
@@ -181,11 +255,10 @@ def build_system(phone: str) -> list[dict]:
 
 
 async def reply(phone: str, user_text: str, images: list[tuple[bytes, str]] | None = None) -> str | None:
-    """Kayjawb 3la message dyal lclient (w tsawer ila sifthom). Kayrje3 ljawab (déjà tsift)."""
+    """Kayjawb 3la message dyal lclient (w tsawer/frames dyal video ila sifthom)."""
     load_catalog()
     db.add_message(phone, "user", user_text)
-    msgs = [{"role": m["role"], "content": m["content"]} for m in db.history(phone)]
-    # Claude kaybghi role ytbadel: njm3o messages mtwaliyin dyal nafs role
+    msgs = [{"role": m["role"], "content": m["content"]} for m in db.history(phone, limit=30)]
     merged = []
     for m in msgs:
         if merged and merged[-1]["role"] == m["role"]:
@@ -195,23 +268,19 @@ async def reply(phone: str, user_text: str, images: list[tuple[bytes, str]] | No
     if merged and merged[0]["role"] == "assistant":
         merged.insert(0, {"role": "user", "content": "(bdat lmo7adata)"})
 
-    # Tsawer dyal lclient + tsawer dyal catalogue bach y3ref ina modèle
     if images:
-        import base64
         blocks = [{"type": "text", "text": merged[-1]["content"]}]
-        for data, mime in images[:3]:
+        for data, mime in images[:4]:
             blocks.append({"type": "image", "source": {
                 "type": "base64", "media_type": mime.split(";")[0],
                 "data": base64.b64encode(data).decode()}})
-        blocks.append({"type": "text", "text": "(Tsawer dyal catalogue l lmo9arana — machi men lclient:)"})
-        blocks += catalog_thumbnails()
         merged[-1] = {"role": "user", "content": blocks}
 
     system = build_system(phone)
     final_text = ""
-    for _ in range(6):  # max tool rounds
+    for _ in range(8):  # max tool rounds
         resp = await client.messages.create(
-            model=MODEL, max_tokens=800, system=system, tools=TOOLS, messages=merged)
+            model=MODEL, max_tokens=1000, system=system, tools=TOOLS, messages=merged)
         texts = [b.text for b in resp.content if b.type == "text" and b.text.strip()]
         if texts:
             final_text = "\n".join(texts).strip()

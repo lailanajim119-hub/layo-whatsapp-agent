@@ -127,6 +127,30 @@ async def incoming(request: Request, bg: BackgroundTasks):
     return {"ok": True}  # Meta kaybghi jwab dghya
 
 
+def video_frames(data: bytes, n: int = 3) -> list[tuple[bytes, str]]:
+    """Kayjbed n tsawer men video (b ffmpeg) → [(jpeg bytes, 'image/jpeg')]."""
+    import subprocess
+    import tempfile
+    try:
+        import imageio_ffmpeg
+        ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception as e:
+        print("ffmpeg ma kaynch:", e)
+        return []
+    with tempfile.TemporaryDirectory() as d:
+        src = os.path.join(d, "v.mp4")
+        with open(src, "wb") as f:
+            f.write(data)
+        subprocess.run([ffmpeg, "-loglevel", "error", "-i", src, "-vf", "fps=1/2,scale=768:-2",
+                        "-frames:v", str(n), os.path.join(d, "f%02d.jpg")], timeout=60)
+        out = []
+        for name in sorted(os.listdir(d)):
+            if name.endswith(".jpg"):
+                with open(os.path.join(d, name), "rb") as f:
+                    out.append((f.read(), "image/jpeg"))
+        return out[:n]
+
+
 def message_to_text(msg: dict) -> str:
     t = msg.get("type")
     if t == "text":
@@ -141,7 +165,7 @@ def message_to_text(msg: dict) -> str:
     if t == "audio":
         return "[Lclient sift vocal - ma t9derch tsme3o. Tleb mno ykteb b lktaba]"
     if t == "video":
-        return "[Lclient sift video]"
+        return "[Lclient sift video]" + (f" {msg['video'].get('caption')}" if msg["video"].get("caption") else "")
     if t == "location":
         loc = msg["location"]
         return f"[Lclient sift location: {loc.get('name','')} {loc.get('address','')} ({loc.get('latitude')},{loc.get('longitude')})]"
@@ -182,7 +206,7 @@ async def handle_message(msg: dict, profile_name: str | None):
             text += f"\n[Système: commande site #{oid} t2keddat automatiquement. Ma tsta3melch save_order. " \
                     f"Chker lclient w goul lih twaslo f 24-48h.]"
             if OWNER:
-                await wa.send_text(OWNER, f"✅ Commande site #{oid} confirmée par {phone}")
+                await wa.notify_owner(OWNER, f"✅ Commande site #{oid} confirmée par {phone}")
 
     # Mol lma7al khda lmo7adata → l'agent kaysket (ghir kaysjjel)
     if db.is_human_mode(phone):
@@ -191,21 +215,33 @@ async def handle_message(msg: dict, profile_name: str | None):
 
     pending[phone].append(text)
     if msg.get("type") == "image":
-        pending_images[phone].append(msg["image"]["id"])
+        pending_images[phone].append(("image", msg["image"]["id"]))
+    if msg.get("type") == "video":
+        pending_images[phone].append(("video", msg["video"]["id"]))
     await asyncio.sleep(DEBOUNCE_SECONDS)
     async with locks[phone]:
         if not pending[phone]:
             return
         batch = "\n".join(pending.pop(phone))
-        image_ids = pending_images.pop(phone, [])
+        media_ids = pending_images.pop(phone, [])
         try:
             await wa.mark_read(msg["id"])
-            images = [m for m in [await wa.download_media(i) for i in image_ids[:3]] if m]
+            images = []
+            for kind, mid in media_ids[:3]:
+                m = await wa.download_media(mid)
+                if not m:
+                    continue
+                if kind == "image":
+                    images.append(m)
+                else:  # video → 3 tsawer men lvideo bach Claude ychouf lmodèle
+                    images += await asyncio.to_thread(video_frames, m[0])
+            if any(k == "video" for k, _ in media_ids):
+                batch += "\n(Tsawer li lteht tjebdo men lvideo li sift lclient.)"
             await agent.reply(phone, batch, images=images)
         except Exception as e:  # ma nkhelliwch lclient bla jwab bla ma n3erfo
             print("agent error:", repr(e))
             if OWNER:
-                await wa.send_text(OWNER, f"⚠️ Error m3a client {phone}: {e!r}"[:900])
+                await wa.notify_owner(OWNER, f"⚠️ Error m3a client {phone}: {e!r}"[:900])
 
 
 # ------------------------------------------------- Admin (mol lma7al kayt7akkem)
