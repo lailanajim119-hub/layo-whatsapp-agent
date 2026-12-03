@@ -358,7 +358,9 @@ async def handle_woo_order(order: dict):
     if not phone:
         print("Commande sans téléphone:", order.get("id"))
         return
+    print(f"commande site #{order.get('id')} wslat (tel ...{phone[-4:]})")
     if AGENT_MODE != "live" and phone not in TEST_NUMBERS:
+        print("  → mode test: had nmra machi f TEST_NUMBERS, ma tsift walo")
         return  # mode test
     name = (billing.get("first_name", "") + " " + billing.get("last_name", "")).strip() or "client"
     items = ", ".join(f"{i.get('quantity', 1)}x {i.get('name', '')}" for i in order.get("line_items", []))
