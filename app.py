@@ -23,6 +23,8 @@ import whatsapp as wa  # noqa: E402
 from transcribe import transcribe  # noqa: E402
 
 app = FastAPI(title="Layo WhatsApp Agent")
+import logging  # noqa: E402
+logging.getLogger("uvicorn.access").disabled = True  # ma nkhrjouch token f logs
 db.init()
 
 VERIFY_TOKEN = os.getenv("WA_VERIFY_TOKEN", "")
@@ -120,7 +122,11 @@ async def incoming(request: Request, bg: BackgroundTasks):
                     body_txt = (echo.get("text") or {}).get("body") or f"[{echo.get('type')}]"
                     db.add_message(to, "assistant", f"[L'équipe jawbat men tilifon]: {body_txt}")
             names = {c["wa_id"]: c.get("profile", {}).get("name") for c in value.get("contacts", [])}
+            if change.get("field", "messages") != "messages":
+                continue  # history / contacts sync dyal Coexistence → ma nkhdmouch 3lih
             for msg in value.get("messages", []):
+                if not msg.get("from") or not msg.get("id"):
+                    continue
                 if db.already_seen(msg["id"]):
                     continue
                 bg.add_task(handle_message, msg, names.get(msg["from"]))

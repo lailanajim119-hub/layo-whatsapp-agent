@@ -29,13 +29,37 @@ def normalize_phone(raw: str, country: str = os.getenv("DEFAULT_COUNTRY_CODE", "
     return digits
 
 
+_locks: dict = {}
+_last: dict = {}
+MIN_GAP = 1.5  # Meta katsm7 b ~1 message / tanya l nafs lclient → kantsennaw chwiya bin kol message
+
+
 async def _post(payload: dict) -> dict:
+    import asyncio
+    import time
     payload = {"messaging_product": "whatsapp", **payload}
-    async with httpx.AsyncClient(timeout=30) as c:
-        r = await c.post(BASE, json=payload, headers=AUTH)
-        data = r.json()
-        if r.status_code >= 400:
-            print("WhatsApp API error:", r.status_code, data)
+    to = payload.get("to", "")
+    lock = _locks.setdefault(to, asyncio.Lock())
+    async with lock:
+        data: dict = {}
+        for attempt in range(4):
+            wait = MIN_GAP - (time.time() - _last.get(to, 0))
+            if wait > 0 and to:
+                await asyncio.sleep(wait)
+            async with httpx.AsyncClient(timeout=30) as c:
+                r = await c.post(BASE, json=payload, headers=AUTH)
+            _last[to] = time.time()
+            try:
+                data = r.json()
+            except Exception:
+                data = {"error": r.text[:200]}
+            if r.status_code == 429:
+                await asyncio.sleep(2 * (attempt + 1))
+                continue
+            if r.status_code >= 400:
+                print("WhatsApp API error:", r.status_code, str(data)[:300])
+            return data
+        print("WhatsApp API 429 ba9i mor 4 mrat")
         return data
 
 
