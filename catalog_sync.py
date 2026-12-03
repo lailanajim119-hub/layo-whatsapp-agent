@@ -77,6 +77,7 @@ def build() -> dict:
     return {
         "store_name": extra.get("store_name", "Layo Accessoires"),
         "delivery": extra.get("delivery", {}),
+        "stickers": extra.get("stickers", {}),
         "products": products,
     }
 

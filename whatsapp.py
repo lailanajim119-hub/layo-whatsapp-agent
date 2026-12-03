@@ -81,6 +81,10 @@ async def send_video(to: str, url: str, caption: str = "") -> dict:
     return await _post({"to": to, "type": "video", "video": body})
 
 
+async def send_sticker(to: str, url: str) -> dict:
+    return await _post({"to": to, "type": "sticker", "sticker": {"link": url}})
+
+
 async def send_template(to: str, name: str, lang: str, params: list[str]) -> dict:
     """Template message (obligatoire pour le 1er message envoyé par le business)."""
     components = []

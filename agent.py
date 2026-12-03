@@ -160,6 +160,15 @@ TOOLS = [
         },
     },
     {
+        "name": "send_sticker",
+        "description": "Sift sticker sghir (bhal bnadem) — mor commande wla mnin lclient ychokrek. Mra wa7da f lmo7adata.",
+        "input_schema": {
+            "type": "object",
+            "properties": {"mood": {"type": "string", "enum": ["merci", "love", "ok", "hello"]}},
+            "required": ["mood"],
+        },
+    },
+    {
         "name": "save_order",
         "description": "Sjjel commande MOR ma lclient y2ked kolchi: smiya, tel, mdina, adresse, montouj, quantité, option.",
         "input_schema": {
@@ -221,6 +230,14 @@ async def run_tool(phone: str, name: str, args: dict):
                 await wa.send_video(phone, url); sent += 1
         db.update_client(phone, product_id=p["id"])
         return f"Tsiftou {sent} media dyal {p['name']}." if sent else "Ma kayninch media l had lmontouj."
+    if name == "send_sticker":
+        import random
+        stickers = CATALOG.get("stickers", {})
+        urls = stickers.get(args.get("mood", "")) or [u for v in stickers.values() for u in v]
+        if not urls:
+            return "Ma kaynin stickers daba — ghir zid emoji."
+        await wa.send_sticker(phone, random.choice(urls))
+        return "Tsift sticker."
     if name == "save_order":
         oid = db.save_order(phone, "whatsapp", args)
         if OWNER:

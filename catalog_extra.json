@@ -9,10 +9,22 @@
   },
   "products": {
     "exemple-slug-dyal-montouj-f-site": {
-      "videos": ["https://layoaccessoires.ma/wp-content/uploads/....mp4"],
-      "ad_ids": ["ID dyal pub men Meta Ads Manager"],
-      "ad_keywords": ["Guess Devinette"],
+      "videos": [
+        "https://layoaccessoires.ma/wp-content/uploads/....mp4"
+      ],
+      "ad_ids": [
+        "ID dyal pub men Meta Ads Manager"
+      ],
+      "ad_keywords": [
+        "Guess Devinette"
+      ],
       "bracelet_gratuit": true
     }
+  },
+  "stickers": {
+    "merci": [],
+    "love": [],
+    "ok": [],
+    "hello": []
   }
 }
