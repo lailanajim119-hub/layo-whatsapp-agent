@@ -103,6 +103,34 @@ def categories_summary() -> str:
             + "\nLIVRAISON: " + " | ".join(str(v) for v in d.values()))
 
 
+VIDEO_DIR = os.path.join(os.path.dirname(os.getenv("DB_PATH", "/data/data.db")) or ".", "videos")
+VIDEO_LIB = os.path.join(VIDEO_DIR, "videos.json")
+
+
+def video_lib() -> dict:
+    try:
+        return json.load(open(VIDEO_LIB))
+    except Exception:
+        return {}
+
+
+def product_videos(p: dict) -> list[str]:
+    """Videos dyal lmontouj: men catalogue + li sifthom l'équipe (#video)."""
+    dom = os.getenv("RAILWAY_PUBLIC_DOMAIN", "")
+    own = [f"https://{dom}/media/{f}" for f in video_lib().get(p["id"], [])] if dom else []
+    return own + list(p.get("videos", []))
+
+
+def add_video(pid: str, data: bytes) -> str:
+    os.makedirs(VIDEO_DIR, exist_ok=True)
+    lib = video_lib()
+    fname = f"{re.sub(r'[^a-zA-Z0-9_-]', '', pid)}_{int(time.time())}.mp4"
+    open(os.path.join(VIDEO_DIR, fname), "wb").write(data)
+    lib.setdefault(pid, []).append(fname)
+    json.dump(lib, open(VIDEO_LIB, "w"))
+    return fname
+
+
 def product_from_url(url: str) -> dict | None:
     """Lien dyal site (layoaccessoires.ma/produit/xxx) → lmontouj."""
     if "layoaccessoires" not in url:
@@ -160,7 +188,7 @@ TOOLS = [
     },
     {
         "name": "send_product_media",
-        "description": "Sift tsawer wla videos dyal montouj l lclient f WhatsApp.",
+        "description": "Sift tsawer wla videos dyal montouj l lclient f WhatsApp. Ila lclient bgha video → kind='videos'.",
         "input_schema": {
             "type": "object",
             "properties": {
@@ -238,8 +266,21 @@ async def run_tool(phone: str, name: str, args: dict):
             for url in p.get("images", [])[:n]:
                 await wa.send_image(phone, url); sent += 1
         if args["kind"] in ("videos", "both"):
-            for url in p.get("videos", [])[:max(1, n // 2)]:
+            vids = product_videos(p)
+            for url in vids[:max(1, n // 2)]:
                 await wa.send_video(phone, url); sent += 1
+            if not vids:
+                # Ma kaynach video f system → nsifto tsawer + l'équipe tsift video men tilifon
+                if args["kind"] == "videos":
+                    for url in p.get("images", [])[:2]:
+                        await wa.send_image(phone, url); sent += 1
+                if OWNER:
+                    await wa.notify_owner(OWNER, f"🎥 Client +{phone} bgha VIDEO dyal: {p['name']}\n"
+                                                 f"Sift lih video men tilifon (w ila bghiti l'agent y3a9al 3liha: "
+                                                 f"sift video l numero Layo b caption #video {p.get('url', p['name'])})")
+                db.update_client(phone, product_id=p["id"])
+                return ("Video ma kaynach f system daba, tsiftou lih tsawer, w l'équipe tnotifyat bach tsift lih video. "
+                        "Goul lih ghir: 'Daba nsiftlek video ❤️' — 3OMREK MA TGOUL 'ma 3ndnach video'.")
         db.update_client(phone, product_id=p["id"])
         return f"Tsiftou {sent} media dyal {p['name']}." if sent else "Ma kayninch media l had lmontouj."
     if name == "send_sticker":

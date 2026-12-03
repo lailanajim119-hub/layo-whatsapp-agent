@@ -46,6 +46,41 @@ pending_images: dict[str, list[str]] = defaultdict(list)
 DEBOUNCE_SECONDS = 2
 
 
+async def save_team_video(msg: dict, phone: str) -> bool:
+    """L'équipe (OWNER_PHONE) katsift video l numero Layo b caption '#video <lien wla smiya>' → katzad l bibliothèque."""
+    if msg.get("type") != "video" or phone != OWNER:
+        return False
+    cap = (msg["video"].get("caption") or "").strip()
+    if not cap.lower().startswith("#video"):
+        return False
+    q = cap[6:].strip()
+    prod = None
+    for url in links.find_urls(q):
+        prod = agent.product_from_url(url) or prod
+    if not prod and q:
+        found = agent.search(q, limit=1)
+        prod = found[0] if found else None
+    if not prod:
+        await wa.send_text(phone, "⚠️ Ma l9itch had lmodèle. 3awd sift video b caption: #video + lien dyal lmontouj f site")
+        return True
+    media = await wa.download_media(msg["video"]["id"])
+    if not media:
+        await wa.send_text(phone, "⚠️ Ma tchargatch lvideo, 3awd siftha.")
+        return True
+    agent.add_video(prod["id"], media[0])
+    await wa.send_text(phone, f"✅ Video tzadat l: {prod['name']}\nDaba l'agent ghadi ysiftha l ay client bgha video dyal had lmodèle 🎥")
+    return True
+
+
+@app.get("/media/{fname}")
+async def media_file(fname: str):
+    from fastapi.responses import FileResponse
+    path = os.path.join(agent.VIDEO_DIR, os.path.basename(fname))
+    if not os.path.exists(path):
+        return Response(status_code=404)
+    return FileResponse(path, media_type="video/mp4")
+
+
 @app.get("/")
 def health():
     return {"ok": True}
@@ -215,6 +250,8 @@ async def handle_message(msg: dict, profile_name: str | None):
         print(f"mode test: ma jawbtch ...{phone[-4:]} (test numbers: {[n[-4:] for n in TEST_NUMBERS]})")
         return  # mode test: l'agent ma kayjawebch lclients l7a9i9iyin (l'équipe katjawb men tilifon)
     print(f"msg men ...{phone[-4:]} type={msg.get('type')}")
+    if await save_team_video(msg, phone):
+        return
     client = db.get_client(phone)
     if profile_name and not client.get("name"):
         db.update_client(phone, name=profile_name)
