@@ -265,7 +265,7 @@ async def handle_message(msg: dict, profile_name: str | None):
             db.add_message(phone, "user", text)
             db.add_message(phone, "assistant", f"[Commande #{oid} t2keddat] Merci… Twaslk f 24-48h")
             if OWNER:
-                await wa.notify_owner(OWNER, f"✅ Commande site #{oid} confirmée par +{phone}")
+                pass  # pas de notification: le statut WooCommerce suffit
             return
     if action == "cancel":
         o = db.cancel_last_site_order(phone)
