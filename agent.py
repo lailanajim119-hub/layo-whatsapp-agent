@@ -121,6 +121,31 @@ def product_videos(p: dict) -> list[str]:
     return own + list(p.get("videos", []))
 
 
+PENDING = os.path.join(VIDEO_DIR, "pending.json")
+
+
+def pending_videos() -> list[dict]:
+    try:
+        return [x for x in json.load(open(PENDING)) if time.time() - x["ts"] < 48 * 3600]
+    except Exception:
+        return []
+
+
+def add_pending(pid: str, phone: str) -> None:
+    os.makedirs(VIDEO_DIR, exist_ok=True)
+    lst = [x for x in pending_videos() if not (x["pid"] == pid and x["phone"] == phone)]
+    lst.append({"pid": pid, "phone": phone, "ts": time.time()})
+    json.dump(lst, open(PENDING, "w"))
+
+
+def pop_pending(pid: str) -> list[str]:
+    """Kayred lclients li kaytsnaw video dyal had lmodèle (w kaymes7hom)."""
+    lst = pending_videos()
+    phones = [x["phone"] for x in lst if x["pid"] == pid]
+    json.dump([x for x in lst if x["pid"] != pid], open(PENDING, "w"))
+    return phones
+
+
 def add_video(pid: str, data: bytes) -> str:
     os.makedirs(VIDEO_DIR, exist_ok=True)
     lib = video_lib()
@@ -274,10 +299,12 @@ async def run_tool(phone: str, name: str, args: dict):
                 if args["kind"] == "videos":
                     for url in p.get("images", [])[:2]:
                         await wa.send_image(phone, url); sent += 1
+                add_pending(p["id"], phone)
                 if OWNER:
-                    await wa.notify_owner(OWNER, f"🎥 Client +{phone} bgha VIDEO dyal: {p['name']}\n"
-                                                 f"Sift lih video men tilifon (w ila bghiti l'agent y3a9al 3liha: "
-                                                 f"sift video l numero Layo b caption #video {p.get('url', p['name'])})")
+                    await wa.notify_owner(OWNER, f"🎥 Ma 3ndich video dyal: *{p['name']}*\n"
+                                                 f"Client +{phone} kaytsnaha.\n\n"
+                                                 f"👉 Sift lia lvideo HNA b caption *#video* w ana nsiftha lih "
+                                                 f"(w n7fedha l clients jayin) ✅")
                 db.update_client(phone, product_id=p["id"])
                 return ("Video ma kaynach f system daba, tsiftou lih tsawer, w l'équipe tnotifyat bach tsift lih video. "
                         "Goul lih ghir: 'Daba nsiftlek video ❤️' — 3OMREK MA TGOUL 'ma 3ndnach video'.")

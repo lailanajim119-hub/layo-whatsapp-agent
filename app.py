@@ -60,6 +60,9 @@ async def save_team_video(msg: dict, phone: str) -> bool:
     if not prod and q:
         found = agent.search(q, limit=1)
         prod = found[0] if found else None
+    if not prod:  # ghir "#video" → akhir modèle li chi client kaytsnah
+        pend = agent.pending_videos()
+        prod = agent.PRODUCTS.get(pend[-1]["pid"]) if pend else None
     if not prod:
         await wa.send_text(phone, "⚠️ Ma l9itch had lmodèle. 3awd sift video b caption: #video + lien dyal lmontouj f site")
         return True
@@ -67,8 +70,14 @@ async def save_team_video(msg: dict, phone: str) -> bool:
     if not media:
         await wa.send_text(phone, "⚠️ Ma tchargatch lvideo, 3awd siftha.")
         return True
-    agent.add_video(prod["id"], media[0])
-    await wa.send_text(phone, f"✅ Video tzadat l: {prod['name']}\nDaba l'agent ghadi ysiftha l ay client bgha video dyal had lmodèle 🎥")
+    fname = agent.add_video(prod["id"], media[0])
+    url = f"https://{os.getenv('RAILWAY_PUBLIC_DOMAIN', '')}/media/{fname}"
+    clients = agent.pop_pending(prod["id"])
+    for c in clients:
+        await wa.send_video(c, url, caption="Hahia lvideo ❤️ 3jbatek ?")
+        db.add_message(c, "assistant", "[Video dyal lmodèle tsiftat] Hahia lvideo ❤️ 3jbatek ?")
+    sent = f"\n📤 Tsiftat l {len(clients)} client" if clients else ""
+    await wa.send_text(phone, f"✅ Video tzadat l: {prod['name']}{sent}\nDaba l'agent ghadi ysiftha bo7do l ay client bghaha 🎥")
     return True
 
 
