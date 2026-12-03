@@ -354,6 +354,11 @@ async def run_tool(phone: str, name: str, args: dict):
 def build_system(phone: str) -> list[dict]:
     c = db.get_client(phone)
     ctx = []
+    if c.get("name"):
+        ctx.append(f"Smiya dyal lclient f WhatsApp: {c['name']!r} → khmmen wach rajel wla mra (smiya maghribiya/3arabiya/française) "
+                   f"bach tkhtar M1 (sidi / ma belle).")
+    else:
+        ctx.append("Smiya dyal lclient ma kaynach.")
     if c.get("ad_info"):
         ctx.append(f"Had lclient ja men pub: {c['ad_info']}")
     if c.get("product_id") and c["product_id"] in PRODUCTS:
