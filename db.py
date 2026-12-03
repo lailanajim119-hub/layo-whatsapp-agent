@@ -82,24 +82,24 @@ def update_client(phone: str, **fields):
                   (*fields.values(), time.time(), phone))
 
 
-def confirm_last_site_order(phone: str) -> int | None:
+def confirm_last_site_order(phone: str) -> dict | None:
     with conn() as c:
-        r = c.execute("SELECT id FROM orders WHERE phone=? AND source='site' AND status='en_attente_confirmation' "
+        r = c.execute("SELECT id, data FROM orders WHERE phone=? AND source='site' AND status='en_attente_confirmation' "
                       "ORDER BY id DESC LIMIT 1", (phone,)).fetchone()
         if not r:
             return None
         c.execute("UPDATE orders SET status='confirmee' WHERE id=?", (r["id"],))
-        return r["id"]
+        return {"id": r["id"], **json.loads(r["data"] or "{}")}
 
 
-def cancel_last_site_order(phone: str) -> int | None:
+def cancel_last_site_order(phone: str) -> dict | None:
     with conn() as c:
-        r = c.execute("SELECT id FROM orders WHERE phone=? AND source='site' AND status IN "
+        r = c.execute("SELECT id, data FROM orders WHERE phone=? AND source='site' AND status IN "
                       "('en_attente_confirmation','confirmee') ORDER BY id DESC LIMIT 1", (phone,)).fetchone()
         if not r:
             return None
         c.execute("UPDATE orders SET status='annulee' WHERE id=?", (r["id"],))
-        return r["id"]
+        return {"id": r["id"], **json.loads(r["data"] or "{}")}
 
 
 def save_order(phone: str, source: str, data: dict, status: str = "confirmee") -> int:

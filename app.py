@@ -22,6 +22,7 @@ import db  # noqa: E402
 import whatsapp as wa  # noqa: E402
 from transcribe import transcribe  # noqa: E402
 import links  # noqa: E402
+import woo  # noqa: E402
 
 app = FastAPI(title="Layo WhatsApp Agent")
 import logging  # noqa: E402
@@ -254,8 +255,11 @@ async def handle_message(msg: dict, profile_name: str | None):
     # Bouttonat dyal message commande site: Confirmer / Annuler / Aide
     action = order_action(msg, text)
     if action == "confirm":
-        oid = db.confirm_last_site_order(phone)
-        if oid:
+        o = db.confirm_last_site_order(phone)
+        if o:
+            oid = o.get("woo_id") or o["id"]
+            await woo.set_status(o.get("woo_id"), os.getenv("WC_CONFIRMED_STATUS", "confirmee"),
+                                 "✅ Confirmée par le client sur WhatsApp (agent Layo)")
             await wa.send_text(phone, "Merci pour votre commande et bienvenue encore une fois chez Layo ❤️\n"
                                       "Twaslk f 24-48h incha1alh 🚚")
             db.add_message(phone, "user", text)
@@ -264,8 +268,10 @@ async def handle_message(msg: dict, profile_name: str | None):
                 await wa.notify_owner(OWNER, f"✅ Commande site #{oid} confirmée par +{phone}")
             return
     if action == "cancel":
-        oid = db.cancel_last_site_order(phone)
-        if oid:
+        o = db.cancel_last_site_order(phone)
+        if o:
+            oid = o.get("woo_id") or o["id"]
+            await woo.set_status(o.get("woo_id"), "cancelled", "❌ Annulée par le client sur WhatsApp (agent Layo)")
             await wa.send_text(phone, "Safi, la commande t-annulat 🙏\nIla bghiti chi modèle akhor ana hna ❤️")
             db.add_message(phone, "user", text)
             db.add_message(phone, "assistant", f"[Commande #{oid} t-annulat]")
