@@ -411,7 +411,13 @@ async def reply(phone: str, user_text: str, images: list[tuple[bytes, str]] | No
     if os.getenv("AGENT_MODE", "test") != "live":  # f test: nchoufo f logs chno dar
         print(f"[TEST] client: {user_text[:200]!r} | tsawer: {len(images or [])} | jawab: {final_text[:300]!r}")
     if final_text:
-        await wa.send_text(phone, final_text)
+        # "---" f star bo7do = message jdid (max 2 messages, bhal l'équipe)
+        parts = [p.strip() for p in re.split(r"\n\s*-{3,}\s*\n", "\n" + final_text + "\n") if p.strip()]
+        if len(parts) > 2:
+            parts = [parts[0], "\n\n".join(parts[1:])]
+        for p in parts:
+            await wa.send_text(phone, p)
+        final_text = "\n---\n".join(parts)
         db.add_message(phone, "assistant", final_text)
     return final_text or None
 
