@@ -35,7 +35,8 @@ def fetch_products() -> list[dict]:
     with httpx.Client(timeout=60, follow_redirects=True) as c:
         while True:
             r = c.get(url, params={**keys, "per_page": 100, "page": page, "status": "publish"})
-            r.raise_for_status()
+            if r.status_code >= 400:  # ma nkhrjouch l'URL f logs (fiha lmafati7)
+                raise RuntimeError(f"WooCommerce {r.status_code}: {r.text[:200]}")
             batch = r.json()
             out += batch
             if len(batch) < 100:
