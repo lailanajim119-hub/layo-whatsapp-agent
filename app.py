@@ -23,6 +23,7 @@ import whatsapp as wa  # noqa: E402
 from transcribe import transcribe  # noqa: E402
 import links  # noqa: E402
 import woo  # noqa: E402
+import ig  # noqa: E402
 
 app = FastAPI(title="Layo WhatsApp Agent")
 import logging  # noqa: E402
@@ -127,6 +128,10 @@ async def _catalog_loop():
                 print(f"catalogue: {len(cat['products'])} montoujat")
             except Exception as e:
                 print("catalogue sync error:", repr(e))
+        try:
+            await ig.sync()
+        except Exception as e:
+            print("instagram sync error:", repr(e))
         await asyncio.sleep(3600)
 
 
@@ -316,6 +321,14 @@ async def handle_message(msg: dict, profile_name: str | None):
             prod = agent.PRODUCTS[pid]
             text += f"\n[Lien dyal pub/post dyalna = had lmontouj: {agent.product_line(prod)}]"
             db.update_client(phone, product_id=pid)
+            continue
+        igp = await ig.post(url)  # post Instagram dyalna → API officielle (kol tsawer dyal carrousel)
+        if igp and igp["images"]:
+            extra_images.extend(igp["images"])
+            text += (f"\n[Post Instagram dyalna ({igp['type']}, {igp['n']} élément(s)) — caption: {igp['caption']!r} — "
+                     f"{len(igp['images'])} tswira lteht. 9aren kol tswira m3a catalogue (search_products + "
+                     f"view_product_images). Ila fih bzaf dyal lmodèles/alwan w lclient ma 7eddedch → "
+                     f"'Ina couleur 3jbatek ? 😊' (wla sift tsawer dyal lalwan b send_product_media).]")
             continue
         pv = await links.preview(url)
         bits = [b for b in (pv["title"], pv["description"]) if b]
