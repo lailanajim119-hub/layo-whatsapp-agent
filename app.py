@@ -24,6 +24,7 @@ from transcribe import transcribe  # noqa: E402
 import links  # noqa: E402
 import woo  # noqa: E402
 import ig  # noqa: E402
+import wa_catalog  # noqa: E402
 
 app = FastAPI(title="Layo WhatsApp Agent")
 import logging  # noqa: E402
@@ -269,17 +270,8 @@ def message_to_text(msg: dict) -> str:
         return f"[Lclient sift location: {loc.get('name','')} {loc.get('address','')} ({loc.get('latitude')},{loc.get('longitude')})]"
     if t == "sticker":
         return "[sticker]"
-    if t == "order":  # panier men catalogue WhatsApp
-        o = msg["order"]
-        print("commande catalogue WhatsApp:", [i.get("product_retailer_id") for i in o.get("product_items", [])])
-        lines = []
-        for it in o.get("product_items", []):
-            p = agent.product_from_retailer(it.get("product_retailer_id"))
-            desc = agent.product_line(p) if p else f"retailer_id={it.get('product_retailer_id')} (ma l9itouch f site)"
-            lines.append(f"{it.get('quantity', 1)}x {desc} — taman f catalogue: {it.get('item_price')} {it.get('currency', '')}")
-        return ("[Lclient sift COMMANDE men catalogue WhatsApp: " + " | ".join(lines) +
-                (f" | message: {o.get('text')}" if o.get("text") else "") +
-                ". Lmodèle ma3rouf → jawb ghir b M5 (Pour confirmer : khli lya numero + adresse de livraison 🙏).]")
+    if t == "order":
+        return "[COMMANDE men catalogue WhatsApp]"  # kaytbddel f handle_message (async)
     return f"[message type {t}]"
 
 
@@ -316,17 +308,29 @@ async def handle_message(msg: dict, profile_name: str | None):
 
     text = message_to_text(msg)
     rp = (msg.get("context") or {}).get("referred_product")
-    if rp:  # lclient kaysowl 3la produit men catalogue WhatsApp
-        p = agent.product_from_retailer(rp.get("product_retailer_id"))
-        if p:
-            db.update_client(phone, product_id=p["id"])
-            text += f"\n[Lclient kaysowl 3la had lmontouj men catalogue WhatsApp: {agent.product_line(p)}]"
+    if rp:  # lclient kaysowl 3la produit men catalogue WhatsApp (catalogue mfssoul 3la site)
+        cp = await wa_catalog.product(rp.get("catalog_id"), rp.get("product_retailer_id"))
+        if cp:
+            text += (f"\n[Lclient kaysowl 3la had lmontouj men CATALOGUE WHATSAPP: {wa_catalog.line(cp)}. "
+                     f"Jawb b taman dyal catalogue WhatsApp (machi site) — M2 --- M5.]")
+            img = await wa_catalog.image(cp)
+            if img:
+                extra_images.append(img)
         else:
-            text += f"\n[Lclient kaysowl 3la produit men catalogue WhatsApp (retailer_id={rp.get('product_retailer_id')}) — ma l9itouch f site]"
-    if msg.get("type") == "audio":
-        media = await wa.download_media(msg["audio"]["id"])
-        heard = await transcribe(*media) if media else None
-        text = f"[Vocal]: {heard}" if heard else "[Vocal ma tfhemch]"
+            text += ("\n[Lclient sift produit men catalogue WhatsApp walakin ma 9dertch n9rah. "
+                     "Ma tgoulch 'ma 3reftch'. Dir handoff_to_human (catalogue) w goul: 'Marhba bik ❤️ daba nsiftlek ttaman 😊']")
+    if msg.get("type") == "order":
+        o = msg["order"]
+        lines = []
+        for it in o.get("product_items", []):
+            cp = await wa_catalog.product(o.get("catalog_id"), it.get("product_retailer_id"))
+            name = cp.get("name") if cp else f"retailer_id={it.get('product_retailer_id')}"
+            lines.append(f"{it.get('quantity', 1)}x {name} — {it.get('item_price')} {it.get('currency', '')}")
+        print("commande catalogue WhatsApp:", lines)
+        text = ("[Lclient sift COMMANDE (panier) men catalogue WhatsApp: " + " | ".join(lines) +
+                (f" | message: {o.get('text')}" if o.get("text") else "") +
+                ". Lmodèle w taman ma3roufin → jawb GHIR b M5 (Pour confirmer : khli lya numero + adresse de livraison 🙏). "
+                "F save_order kteb smiya dyal lmontouj w taman dyal catalogue WhatsApp f notes.]")
 
     # Liens (Instagram, Facebook, site) → tswira + titre bach y3ref lmodèle
     for url in links.find_urls(text):
