@@ -87,8 +87,8 @@ async def save_team_media(msg: dict, phone: str) -> bool:
             await wa.send_text(phone, "⚠️ Ma fhemtch l'album. Kteb f caption:\n#photo + lien dyal lmodèle f site\n"
                                       "wla #photo + smiya dyal marque/collection (mital: #photo Daniel Wellington)")
             return True
-        _LAST_TEAM.update(key=key, label=label, ts=time.time())
-    elif not cap and _LAST_TEAM.get("key") and time.time() - _LAST_TEAM.get("ts", 0) < 180:
+        _LAST_TEAM.update(key=key, label=label, ts=time.time(), acked=False)
+    elif not cap and _LAST_TEAM.get("key") and time.time() - _LAST_TEAM.get("ts", 0) < 600:
         key, label = _LAST_TEAM["key"], _LAST_TEAM["label"]  # album: tsawer bla caption
         _LAST_TEAM["ts"] = time.time()
     elif not cap:
@@ -110,12 +110,41 @@ async def save_team_media(msg: dict, phone: str) -> bool:
     for c in clients:
         await wa.send_video(c, url, caption="Hahia lvideo ❤️ 3jbatek ?")
         db.add_message(c, "assistant", "[Video dyal lmodèle tsiftat] Hahia lvideo ❤️ 3jbatek ?")
-    if cap or clients or pending_mode:  # njawbo ghir 3la lwla (machi 3la kol tswira dyal l'album)
+    first = not _LAST_TEAM.get("acked")
+    _LAST_TEAM["acked"] = True
+    if cap or clients or pending_mode or first:  # njawbo ghir 3la lwla (machi 3la kol tswira dyal l'album)
         n = agent.media_count(key)
         sent = f"\n📤 Tsiftat l {len(clients)} client" if clients else ""
         await wa.send_text(phone, f"✅ Tzadat l {'album' if key.startswith('tag:') else 'modèle'}: *{label}* "
                                   f"({n['images']} tsawer, {n['videos']} videos){sent}\n"
-                                  f"Sift lba9i dyal tsawer daba bla caption (f 3 d9ay9) w ghadi ytzadou m3ah 📸")
+                                  f"Sift lba9i dyal tsawer daba bla caption (f 10 d9ay9) w ghadi ytzadou m3ah 📸")
+    return True
+
+
+async def team_album_cmd(msg: dict, phone: str) -> bool:
+    """L'équipe katsift text '#photo <lien post/site wla smiya>' → tsawer/videos li jayin men b3d kaytzadou l dak l'album."""
+    if phone != OWNER or msg.get("type") != "text":
+        return False
+    body = msg["text"]["body"].strip()
+    tag = next((x for x in TEAM_TAGS if body.lower().startswith(x)), None)
+    if not tag:
+        return False
+    q = body[len(tag):].strip()
+    prod = None
+    for url in links.find_urls(q):
+        prod = agent.product_from_url(url) or prod
+    post_links = [u for u in links.find_urls(q) if "layoaccessoires" not in u]
+    if prod:
+        key, label = prod["id"], prod["name"]
+    elif post_links:
+        key, label = links.pub_key(post_links[0]), "post " + links.pub_key(post_links[0])
+    elif q:
+        key, label = "tag:" + agent.tag_key(q), q
+    else:
+        await wa.send_text(phone, "⚠️ Kteb: #photo + lien dyal post (wla lien dyal lmodèle f site)")
+        return True
+    _LAST_TEAM.update(key=key, label=label, ts=time.time(), acked=False)
+    await wa.send_text(phone, f"📸 Wakha! Sift daba ga3 tsawer w videos dyal *{label}* (bla ktaba) — ghadi ytzadou kamlin l had l'album.")
     return True
 
 
@@ -392,7 +421,7 @@ async def handle_message(msg: dict, profile_name: str | None):
         print(f"mode test: ma jawbtch ...{phone[-4:]} (test numbers: {[n[-4:] for n in TEST_NUMBERS]})")
         return  # mode test: l'agent ma kayjawebch lclients l7a9i9iyin (l'équipe katjawb men tilifon)
     print(f"msg men ...{phone[-4:]} type={msg.get('type')}")
-    if await save_team_media(msg, phone) or await save_team_pub(msg, phone) or await team_bot_cmd(msg, phone):
+    if await save_team_media(msg, phone) or await save_team_pub(msg, phone) or await team_album_cmd(msg, phone) or await team_bot_cmd(msg, phone):
         return
     client = db.get_client(phone)
     if profile_name and not client.get("name"):
