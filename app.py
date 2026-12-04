@@ -306,10 +306,17 @@ async def incoming(request: Request, bg: BackgroundTasks):
             for echo in value.get("message_echoes", []):
                 to = echo.get("to")
                 ts = int(echo.get("timestamp") or 0)
+                db.archive(to, "team", (echo.get("text") or {}).get("body") or f"[{echo.get('type')}]", ts)
                 if to and time.time() - ts < 300:  # ghir les messages jdad (machi l'archive)
                     db.update_client(to, human_until=time.time() + HUMAN_PAUSE_HOURS * 3600)
                     body_txt = (echo.get("text") or {}).get("body") or f"[{echo.get('type')}]"
                     db.add_message(to, "assistant", f"[L'équipe jawbat men tilifon]: {body_txt}")
+            for h in value.get("history", []):  # sync dyal l'historique (Coexistence) → archive
+                for th in h.get("threads", []):
+                    for m in th.get("messages", []):
+                        frm = m.get("from")
+                        role = "client" if frm and frm == th.get("id") else "team"
+                        db.archive(th.get("id"), role, message_to_text(m), int(m.get("timestamp") or 0))
             names = {c.get("wa_id"): (c.get("profile") or {}).get("name") for c in value.get("contacts", []) if c.get("wa_id")}
             if change.get("field", "messages") != "messages":
                 continue  # history / contacts sync dyal Coexistence → ma nkhdmouch 3lih
@@ -379,6 +386,8 @@ async def handle_message(msg: dict, profile_name: str | None):
     phone = msg["from"]
     if time.time() - int(msg.get("timestamp") or time.time()) > 600:
         return  # message 9dim (sync dyal l'archive)
+    if phone != OWNER:
+        db.archive(phone, "client", message_to_text(msg), int(msg.get("timestamp") or 0), profile_name or "")
     if AGENT_MODE != "live" and phone not in TEST_NUMBERS:
         print(f"mode test: ma jawbtch ...{phone[-4:]} (test numbers: {[n[-4:] for n in TEST_NUMBERS]})")
         return  # mode test: l'agent ma kayjawebch lclients l7a9i9iyin (l'équipe katjawb men tilifon)
@@ -603,6 +612,14 @@ padding:6px 10px;border-radius:6px}}</style></head><body>
 <h1>🆕 Nouvelles commandes confirmées : {n}</h1>
 <table><tr><th>Date</th><th>Réf</th><th>Nom</th><th>Tél</th><th>Ville</th><th>Adresse</th><th>Produits</th>
 <th>Total</th><th>WhatsApp</th><th>Ameex</th></tr>{trs}</table></body></html>""")
+
+
+@app.get("/admin/archive")
+async def archive_export(key: str = "", since: float = 0):
+    """Export dyal lmo7adatat (JSON) — bach Claude y9rahom w y7assan l'agent."""
+    if not _key_ok(key):
+        return Response(status_code=401)
+    return {"stats": db.archive_stats(), "messages": db.archive_dump(since)}
 
 
 @app.post("/commandes/{oid}/done")

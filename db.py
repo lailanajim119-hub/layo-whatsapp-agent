@@ -27,6 +27,10 @@ def init():
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             phone TEXT, source TEXT, data TEXT, status TEXT, ts REAL);
         CREATE TABLE IF NOT EXISTS seen (msg_id TEXT PRIMARY KEY);
+        CREATE TABLE IF NOT EXISTS archive (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            phone TEXT, role TEXT, content TEXT, ts REAL, name TEXT);
+        CREATE INDEX IF NOT EXISTS archive_phone ON archive(phone, id);
         """)
         try:
             c.execute("ALTER TABLE clients ADD COLUMN followup_done INTEGER DEFAULT 0")
@@ -155,3 +159,25 @@ def paused_clients() -> list[str]:
 def all_clients() -> list[str]:
     with conn() as c:
         return [r["phone"] for r in c.execute("SELECT phone FROM clients").fetchall()]
+
+
+def archive(phone: str, role: str, content: str, ts: float | None = None, name: str = "") -> None:
+    """Kol lmo7adatat (client / équipe / agent) — bach nt3allmo menhom men b3d."""
+    if not phone or not content:
+        return
+    with conn() as c:
+        c.execute("INSERT INTO archive(phone, role, content, ts, name) VALUES (?,?,?,?,?)",
+                  (phone, role, content[:4000], ts or time.time(), name or ""))
+
+
+def archive_dump(since: float = 0) -> list[dict]:
+    with conn() as c:
+        rows = c.execute("SELECT phone, role, content, ts, name FROM archive WHERE ts>=? ORDER BY phone, id",
+                         (since,)).fetchall()
+    return [dict(r) for r in rows]
+
+
+def archive_stats() -> dict:
+    with conn() as c:
+        r = c.execute("SELECT COUNT(DISTINCT phone) AS convs, COUNT(*) AS msgs FROM archive").fetchone()
+    return dict(r)

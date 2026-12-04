@@ -681,6 +681,7 @@ async def reply(phone: str, user_text: str, images: list[tuple[bytes, str]] | No
         parts = fresh
         for p in parts:
             await wa.send_text(phone, p)
+            db.archive(phone, "agent", p)
         final_text = "\n---\n".join(parts)
         if final_text:
             db.add_message(phone, "assistant", final_text)
