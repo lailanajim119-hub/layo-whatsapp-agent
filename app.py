@@ -109,7 +109,7 @@ async def media_file(fname: str):
     path = os.path.join(agent.VIDEO_DIR, os.path.basename(fname))
     if not os.path.exists(path):
         return Response(status_code=404)
-    return FileResponse(path, media_type="video/mp4")
+    return FileResponse(path, media_type="image/jpeg" if fname.endswith(".jpg") else "video/mp4")
 
 
 @app.get("/")

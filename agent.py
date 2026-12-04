@@ -255,11 +255,12 @@ TOOLS = [
         "input_schema": {
             "type": "object",
             "properties": {
-                "product_id": {"type": "string"},
+                "product_id": {"type": "string", "description": "Montouj wa7ed (kol tsawer dyalo f tswira wa7da)"},
+                "product_ids": {"type": "array", "items": {"type": "string"},
+                                "description": "2-4 dyal lmodèles → tswira wa7da fiha numéros 1-4 (bach ykhtar)"},
                 "kind": {"type": "string", "enum": ["images", "videos", "both"]},
-                "max_items": {"type": "integer", "default": 3},
             },
-            "required": ["product_id", "kind"],
+            "required": ["kind"],
         },
     },
     {
@@ -304,6 +305,28 @@ TOOLS = [
 ]
 
 
+async def _send_grid(phone: str, urls: list[str], numbers: bool) -> int:
+    """Kayjem3 tsawer f tswira wa7da w kaysiftha. Ila ma khdmatch → kaysift 2 tsawer 3adiyin."""
+    import links
+    import collage
+    imgs = []
+    for u in urls[:4]:
+        got = await links.fetch_image(u)
+        if got:
+            imgs.append(got[0])
+    dom = os.getenv("RAILWAY_PUBLIC_DOMAIN", "")
+    if len(imgs) >= 2 and dom:
+        try:
+            name = collage.save(collage.make(imgs, numbers=numbers), VIDEO_DIR)
+            await wa.send_image(phone, f"https://{dom}/media/{name}")
+            return 1
+        except Exception as e:
+            print("collage error:", repr(e)[:150])
+    for u in urls[:2]:
+        await wa.send_image(phone, u)
+    return min(len(urls), 2)
+
+
 async def run_tool(phone: str, name: str, args: dict):
     if name == "search_products":
         hits = search(args.get("query", ""), args.get("max_price"), args.get("min_price"),
@@ -320,14 +343,28 @@ async def run_tool(phone: str, name: str, args: dict):
                 blocks.append({"type": "image", "source": {"type": "url", "url": p["images"][0]}})
         return blocks or "Ma l9itch tsawer l had les ids."
     if name == "send_product_media":
-        p = PRODUCTS.get(args["product_id"])
-        if not p:
+        ids = [i for i in (args.get("product_ids") or []) if i in PRODUCTS][:4]
+        if args.get("product_id") in PRODUCTS and args["product_id"] not in ids:
+            ids.insert(0, args["product_id"])
+        if not ids:
             return "Had lmontouj ma kaynch f catalogue."
-        n = int(args.get("max_items", 3) or 3)
+        p = PRODUCTS[ids[0]]
         sent = 0
         if args["kind"] in ("images", "both"):
-            for url in p.get("images", [])[:n]:
-                await wa.send_image(phone, url); sent += 1
+            # Kol tsawer f tswira wa7da (grille) — machi wa7da wra lokhra
+            if len(ids) > 1:
+                urls = [PRODUCTS[i]["images"][0] for i in ids if PRODUCTS[i].get("images")][:4]
+                label = "lmodèles: " + " | ".join(f"{k + 1}) {PRODUCTS[i]['name']}" for k, i in enumerate(ids))
+            else:
+                urls = p.get("images", [])[:4]
+                label = p["name"]
+            sent = await _send_grid(phone, urls, numbers=len(ids) > 1)
+            if sent:
+                db.update_client(phone, product_id=p["id"])
+                db.add_message(phone, "assistant", f"[Tsifat tswira wa7da fiha {label}]")
+                if args["kind"] == "images":
+                    return (f"Tsifat tswira wa7da (grille) fiha {label}. Ila kanou bzaf, lclient kaychouf numéros 1-4 — "
+                            f"goul lih ghir 'Ina wa7da 3jbatek ? 😊' (wla 'Hadi yak ? 😊' ila wa7d).")
         if args["kind"] in ("videos", "both"):
             vids = product_videos(p)
             for url in vids[:max(1, n // 2)]:
@@ -347,6 +384,8 @@ async def run_tool(phone: str, name: str, args: dict):
                 return ("Video ma kaynach f system daba, tsiftou lih tsawer, w l'équipe tnotifyat bach tsift lih video. "
                         "Goul lih ghir: 'Daba nsiftlek video ❤️' — 3OMREK MA TGOUL 'ma 3ndnach video'.")
         db.update_client(phone, product_id=p["id"])
+        if sent:
+            db.add_message(phone, "assistant", f"[Tsiftou {sent} tsawer/videos dyal: {p['name']}]")
         return f"Tsiftou {sent} media dyal {p['name']}." if sent else "Ma kayninch media l had lmontouj."
     if name == "send_sticker":
         import random
@@ -455,10 +494,27 @@ async def reply(phone: str, user_text: str, images: list[tuple[bytes, str]] | No
         parts = [p.strip() for p in re.split(r"\n\s*-{3,}\s*\n", "\n" + final_text + "\n") if p.strip()]
         if len(parts) > 2:
             parts = [parts[0], "\n\n".join(parts[1:])]
+        # Ma n3awdouch nafs lmessage li tsift deja f akhir lmo7adata
+        norm = lambda s: re.sub(r"\W+", "", s.lower())
+        recent = {norm(x) for m in db.history(phone, limit=6) if m["role"] == "assistant"
+                  for x in m["content"].split("\n---\n")}
+        fresh = [p for p in parts if norm(p) not in recent]
+        if parts and not fresh:
+            print(f"...{phone[-4:]}: jawab m3awed — tbeddel")
+            merged.append({"role": "assistant", "content": final_text})
+            merged.append({"role": "user", "content": "[Système: had ljawab rah deja tsift l lclient. Ma t3awdouch. "
+                           "Chouf akhir message dyal lclient w jawb 3lih b 7aja jdida w 9sira (wla goul ghir 'Ok ❤️' ila ma kayn ma yzad).]"})
+            r2 = await client.messages.create(model=MODEL, max_tokens=300, system=system, messages=merged,
+                                              tools=TOOLS, tool_choice={"type": "none"})
+            alt = " ".join(b.text.strip() for b in r2.content if b.type == "text").strip()
+            fresh = [p.strip() for p in re.split(r"\n\s*-{3,}\s*\n", "\n" + alt + "\n") if p.strip()][:2]
+            fresh = [p for p in fresh if norm(p) not in recent]
+        parts = fresh
         for p in parts:
             await wa.send_text(phone, p)
         final_text = "\n---\n".join(parts)
-        db.add_message(phone, "assistant", final_text)
+        if final_text:
+            db.add_message(phone, "assistant", final_text)
     return final_text or None
 
 
