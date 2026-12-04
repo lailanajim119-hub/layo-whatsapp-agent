@@ -503,6 +503,19 @@ def last_shown(phone: str) -> dict:
     return s if s and time.time() - s.get("ts", 0) < 48 * 3600 else {}
 
 
+CLIENT_MEDIA: dict[str, dict] = {}  # wamid dyal tsawer/videos li sift lclient → media id (bach n3erfo reply)
+
+
+def remember_client_media(wamid: str, kind: str, media_id: str) -> None:
+    if len(CLIENT_MEDIA) > 5000:
+        CLIENT_MEDIA.clear()
+    CLIENT_MEDIA[wamid] = {"type": kind, "media_id": media_id}
+
+
+def client_media(wamid: str | None) -> dict | None:
+    return CLIENT_MEDIA.get(wamid) if wamid else None
+
+
 REPLY_CTX: dict[str, dict] = {}  # phone → tswira li dar 3liha lclient reply (f had message)
 SENT_MEDIA = os.path.join(VIDEO_DIR, "sent_media.json")  # wamid dyal kol tswira tsiftat → {url, source}
 

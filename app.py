@@ -88,11 +88,12 @@ async def save_team_media(msg: dict, phone: str) -> bool:
                                       "wla #photo + smiya dyal marque/collection (mital: #photo Daniel Wellington)")
             return True
         _LAST_TEAM.update(key=key, label=label, ts=time.time(), acked=False)
+    elif not cap and _LAST_TEAM.get("key") == "auto" and time.time() - _LAST_TEAM.get("ts", 0) < 600:
+        _LAST_TEAM["ts"] = time.time()
+        return await auto_team_media(msg, phone, t)  # mode auto (#photo bo7dha) → l'agent y3ref lmodèle bo7do
     elif not cap and _LAST_TEAM.get("key") and time.time() - _LAST_TEAM.get("ts", 0) < 600:
         key, label = _LAST_TEAM["key"], _LAST_TEAM["label"]  # album: tsawer bla caption
         _LAST_TEAM["ts"] = time.time()
-    elif not cap:
-        return await auto_team_media(msg, phone, t)  # bla caption → l'agent y3ref lmodèle bo7do
     else:
         return False
 
@@ -160,8 +161,9 @@ async def team_album_cmd(msg: dict, phone: str) -> bool:
         key, label = links.pub_key(post_links[0]), "post " + links.pub_key(post_links[0])
     elif q:
         key, label = "tag:" + agent.tag_key(q), q
-    else:
-        await wa.send_text(phone, "⚠️ Kteb: #photo + lien dyal post (wla lien dyal lmodèle f site)")
+    else:  # "#photo" bo7dha → mode auto: l'agent y3ref kol tswira bo7do (10 d9ay9)
+        _LAST_TEAM.update(key="auto", label="auto", ts=time.time())
+        await wa.send_text(phone, "🤖 Mode auto: sift tsawer/videos (bla ktaba) w ana n3ref kol wa7da ina modèle hiya (10 d9ay9).")
         return True
     _LAST_TEAM.update(key=key, label=label, ts=time.time(), acked=False)
     await wa.send_text(phone, f"📸 Wakha! Sift daba ga3 tsawer w videos dyal *{label}* (bla ktaba) — ghadi ytzadou kamlin l had l'album.")
@@ -478,7 +480,18 @@ async def handle_message(msg: dict, profile_name: str | None):
 
     text = message_to_text(msg)
     agent.REPLY_CTX.pop(phone, None)
+    if msg.get("type") in ("image", "video"):
+        agent.remember_client_media(msg["id"], msg["type"], msg[msg["type"]]["id"])
     ctx_id = (msg.get("context") or {}).get("id")
+    cm = agent.client_media(ctx_id)
+    if cm:  # lclient dar reply 3la tswira li sift HOWA 9bel
+        got = await wa.download_media(cm["media_id"])
+        if got:
+            if cm["type"] == "image":
+                extra_images.append((got[0], got[1].split(";")[0]))
+            else:
+                extra_images.extend(await asyncio.to_thread(video_frames, got[0], 2))
+            text += "\n[Lclient dar REPLY 3la tswira/video li sift howa 9bel (hiya li lteht) — kayhder 3la HAD lmodèle.]"
     rs = agent.sent_media(ctx_id)
     if rs:  # lclient dar reply 3la tswira li sift l'agent
         agent.REPLY_CTX[phone] = rs
