@@ -110,15 +110,35 @@ async def save_team_media(msg: dict, phone: str) -> bool:
     for c in clients:
         await wa.send_video(c, url, caption="Hahia lvideo ❤️ 3jbatek ?")
         db.add_message(c, "assistant", "[Video dyal lmodèle tsiftat] Hahia lvideo ❤️ 3jbatek ?")
-    first = not _LAST_TEAM.get("acked")
-    _LAST_TEAM["acked"] = True
-    if cap or clients or pending_mode or first:  # njawbo ghir 3la lwla (machi 3la kol tswira dyal l'album)
+    _schedule_album_summary(phone, key, label, kind)
+    if clients or pending_mode:
         n = agent.media_count(key)
         sent = f"\n📤 Tsiftat l {len(clients)} client" if clients else ""
-        await wa.send_text(phone, f"✅ Tzadat l {'album' if key.startswith('tag:') else 'modèle'}: *{label}* "
-                                  f"({n['images']} tsawer, {n['videos']} videos){sent}\n"
-                                  f"Sift lba9i dyal tsawer daba bla caption (f 10 d9ay9) w ghadi ytzadou m3ah 📸")
+        await wa.send_text(phone, f"✅ *{label}*{sent}")
     return True
+
+
+_SUMMARY_TASK: dict = {}
+
+
+def _schedule_album_summary(phone: str, key: str, label: str, kind: str) -> None:
+    """Mor ma tsali l'équipe men tsawer (20 s bla walo) → message wa7ed b total."""
+    old = _SUMMARY_TASK.get("t")
+    if old and not old.done():
+        old.cancel()
+    if _SUMMARY_TASK.get("key") != key:
+        _SUMMARY_TASK.clear()
+        _SUMMARY_TASK.update(key=key, images=0, videos=0)
+    _SUMMARY_TASK[kind] = _SUMMARY_TASK.get(kind, 0) + 1
+
+    async def later():
+        await asyncio.sleep(20)
+        n = agent.media_count(key)
+        ai, av = _SUMMARY_TASK.get("images", 0), _SUMMARY_TASK.get("videos", 0)
+        _SUMMARY_TASK.clear()
+        await wa.send_text(phone, f"✅ *{label}*\n📥 Tzadou daba: {ai} tsawer, {av} videos\n"
+                                  f"📦 Total f had l'album: *{n['images']} tsawer, {n['videos']} videos*")
+    _SUMMARY_TASK["t"] = asyncio.create_task(later())
 
 
 async def team_album_cmd(msg: dict, phone: str) -> bool:
