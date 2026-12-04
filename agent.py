@@ -204,7 +204,7 @@ async def classify_media(img: bytes, mime: str, kind: str) -> dict:
                                  "dyal cadran w bracelet, forme), 9elleb b search_products, chouf candidats b view_product_images. "
                                  "F lekher jawb GHIR b JSON: {\"product_id\": \"...\" wla null, \"desc\": \"marque modèle couleur (9sir)\"}"}]}]
     for _ in range(5):
-        r = await client.messages.create(model=MODEL, max_tokens=400, tools=tools, messages=msgs)
+        r = await client.messages.create(model=MODEL, max_tokens=800, tools=tools, messages=msgs)
         if r.stop_reason != "tool_use":
             txt = " ".join(b.text for b in r.content if b.type == "text")
             m = re.search(r"\{.*\}", txt, re.S)
@@ -859,15 +859,16 @@ async def reply(phone: str, user_text: str, images: list[tuple[bytes, str]] | No
             _mark_cache(merged[-1])  # tool rounds f nafs jawab → cache
             marked = merged[-1]
         resp = await client.messages.create(
-            model=model, max_tokens=400, system=system, tools=TOOLS, messages=merged)
+            model=model, max_tokens=1200, system=system, tools=TOOLS, messages=merged)
         texts = [b.text.strip() for b in resp.content if b.type == "text" and b.text.strip()]
         if resp.stop_reason != "tool_use":
             pieces = texts  # ghir ljawab lekhrani (l'kalam li 9bel tools = tafkir, ma kaytsiftch)
             if not pieces and not retried:  # Claude ma kteb walo → nTalbo mno ljawab mra wa7da
                 retried = True
                 note = "[Système: ma ktebti 7ta jawab l lclient. Kteb ljawab dyalek daba (b les messages jahzin), bla tools.]"
-                if resp.content:
-                    merged.append({"role": "assistant", "content": [b.model_dump() for b in resp.content]})
+                kept = [b.model_dump() for b in resp.content if b.type == "text" and b.text.strip()]
+                if kept:  # (ma ndkhlouch tool_use bla tool_result — API kayrfedha)
+                    merged.append({"role": "assistant", "content": kept})
                     merged.append({"role": "user", "content": note})
                 else:  # assistant khawi → nzido note l akhir message dyal user
                     last = merged[-1]
