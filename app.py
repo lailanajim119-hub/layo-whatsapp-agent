@@ -214,7 +214,7 @@ async def incoming(request: Request, bg: BackgroundTasks):
                     db.update_client(to, human_until=time.time() + HUMAN_PAUSE_HOURS * 3600)
                     body_txt = (echo.get("text") or {}).get("body") or f"[{echo.get('type')}]"
                     db.add_message(to, "assistant", f"[L'équipe jawbat men tilifon]: {body_txt}")
-            names = {c["wa_id"]: c.get("profile", {}).get("name") for c in value.get("contacts", [])}
+            names = {c.get("wa_id"): (c.get("profile") or {}).get("name") for c in value.get("contacts", []) if c.get("wa_id")}
             if change.get("field", "messages") != "messages":
                 continue  # history / contacts sync dyal Coexistence → ma nkhdmouch 3lih
             for msg in value.get("messages", []):
@@ -331,6 +331,11 @@ async def handle_message(msg: dict, profile_name: str | None):
                 (f" | message: {o.get('text')}" if o.get("text") else "") +
                 ". Lmodèle w taman ma3roufin → jawb GHIR b M5 (Pour confirmer : khli lya numero + adresse de livraison 🙏). "
                 "F save_order kteb smiya dyal lmontouj w taman dyal catalogue WhatsApp f notes.]")
+    if msg.get("type") == "audio":
+        media = await wa.download_media(msg["audio"]["id"])
+        heard = await transcribe(*media) if media else None
+        print(f"vocal: {'tfhem' if heard else 'ma tfhemch'} (media={'oui' if media else 'non'})")
+        text = f"[Vocal]: {heard}" if heard else "[Vocal ma tfhemch]"
 
     # Liens (Instagram, Facebook, site) → tswira + titre bach y3ref lmodèle
     for url in links.find_urls(text):
