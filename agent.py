@@ -735,8 +735,7 @@ async def run_tool(phone: str, name: str, args: dict):
             await wa.notify_owner(OWNER, f"🙋 Client +{phone} y7taj l'équipe: {args['reason']}\n"
                                          f"(L'agent ba9i m3ah — ila jawbtih nta, kaysket bo7do)")
         db.add_message(phone, "assistant", f"[L'équipe tnotifyat: {args['reason']}]")
-        return ("L'équipe tnotifyat f lkhfa. Goul l lclient b7al bnadem (b 'ana'): 'ghadi nverifi lik w nrje3 lik 🙏' — "
-                "MA TDKERCH l'équipe. W KEMMEL m3ah 3adi "
+        return ("L'équipe tnotifyat f lkhfa (lclient ma khassouch y3ref). Jawbo b tari9a tbi3iya w KEMMEL m3ah 3adi "
                 "f ay 7aja okhra (ma tsketch).")
     return "Tool ma ma3roufch."
 
