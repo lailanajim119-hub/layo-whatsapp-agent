@@ -572,7 +572,7 @@ async def run_tool(phone: str, name: str, args: dict):
             p = PRODUCTS.get(pid)
             if p and p.get("images"):
                 blocks.append({"type": "text", "text": f"id={pid} — {p['name']}:"})
-                blocks.append({"type": "image", "source": {"type": "url", "url": p["images"][0]}})
+                blocks.append(await url_image_block(p["images"][0]))
         return blocks or "Ma l9itch tsawer l had les ids."
     if name == "send_product_media":
         ids = [i for i in (args.get("product_ids") or []) if i in PRODUCTS][:8]
@@ -644,7 +644,7 @@ async def run_tool(phone: str, name: str, args: dict):
             imgs = _urls(v.get("images", []))
             if k.startswith(("tag:", "ig:", "http")) and imgs:
                 blocks.append({"type": "text", "text": f"album='{k}':"})
-                blocks.append({"type": "image", "source": {"type": "url", "url": imgs[0]}})
+                blocks.append(await url_image_block(imgs[0]))
             if len(blocks) >= 16:
                 break
         return blocks or "Ma kayn 7ta album."
@@ -673,7 +673,7 @@ async def run_tool(phone: str, name: str, args: dict):
         blocks = []
         for i, u in enumerate(s["urls"], 1):
             blocks.append({"type": "text", "text": f"n°{i}:"})
-            blocks.append({"type": "image", "source": {"type": "url", "url": u}})
+            blocks.append(await url_image_block(u))
         return blocks
     if name == "send_shown":
         s = last_shown(phone)
@@ -768,6 +768,55 @@ def build_system(phone: str) -> list[dict]:
     ]
 
 
+def shrink(data: bytes, max_side: int = 768) -> tuple[bytes, str]:
+    """Kansghro tswira 9bel ma ychoufha Claude (tsawer kbar = ghaliyin, w ma kayzidouch f lfahm)."""
+    try:
+        import io
+        from PIL import Image
+        im = Image.open(io.BytesIO(data)).convert("RGB")
+        im.thumbnail((max_side, max_side))
+        out = io.BytesIO()
+        im.save(out, "JPEG", quality=80)
+        return out.getvalue(), "image/jpeg"
+    except Exception:
+        return data, "image/jpeg"
+
+
+async def url_image_block(url: str, max_side: int = 512) -> dict:
+    """Tswira men URL → bloc base64 sghir (rkhis). Ila ma tchargatch → URL 3adi."""
+    import links
+    got = await links.fetch_image(url)
+    if not got:
+        return {"type": "image", "source": {"type": "url", "url": url}}
+    data, mime = shrink(got[0], max_side)
+    return {"type": "image", "source": {"type": "base64", "media_type": mime, "data": base64.b64encode(data).decode()}}
+
+
+def _unmark_cache(msg: dict) -> None:
+    c = msg.get("content")
+    if isinstance(c, list) and c and "cache_control" in c[-1]:
+        last = dict(c[-1])
+        last.pop("cache_control", None)
+        msg["content"] = list(c[:-1]) + [last]
+
+
+def _mark_cache(msg: dict) -> None:
+    """Kanzido cache_control l akhir bloc f message (bach l'historique ytkhzen f cache — 20x rkhes)."""
+    c = msg["content"]
+    if isinstance(c, str):
+        msg["content"] = [{"type": "text", "text": c or ".", "cache_control": {"type": "ephemeral"}}]
+    elif c:
+        last = dict(c[-1])
+        if last.get("type") in ("text", "image", "tool_result", "tool_use"):
+            last["cache_control"] = {"type": "ephemeral"}
+            msg["content"] = list(c[:-1]) + [last]
+
+
+LIGHT_MODEL = os.getenv("CLAUDE_MODEL_LIGHT", "claude-haiku-5-5")
+_TRIVIAL = re.compile(r"^\W*(ok+|okay|oki|d'?accord|merci|mrc|chokran|choukran|shukran|thanks?|thx|safi|wakha|"
+                      r"mzyan|top|parfait|bien|tbarkallah|lah ykhlik|allah ykhlik|👍|🙏|❤️|😊|🥰|♥️)[\s\W]*$", re.I)
+
+
 async def reply(phone: str, user_text: str, images: list[tuple[bytes, str]] | None = None) -> str | None:
     """Kayjawb 3la message dyal lclient (w tsawer/frames dyal video ila sifthom)."""
     load_catalog()
@@ -785,17 +834,29 @@ async def reply(phone: str, user_text: str, images: list[tuple[bytes, str]] | No
     if images:
         blocks = [{"type": "text", "text": merged[-1]["content"]}]
         for data, mime in images[:4]:
+            data, mime = shrink(data, 1024)
             blocks.append({"type": "image", "source": {
-                "type": "base64", "media_type": mime.split(";")[0],
+                "type": "base64", "media_type": mime,
                 "data": base64.b64encode(data).decode()}})
         merged[-1] = {"role": "user", "content": blocks}
 
     system = build_system(phone)
+    # Message sahel ("ok", "merci", "👍") bla tsawer → Haiku (rkhis bzzaf). Sinon → l'modèle lkbir.
+    model = LIGHT_MODEL if (not images and _TRIVIAL.match(user_text.strip() or "x")) else MODEL
+    if len(merged) >= 2:
+        _mark_cache(merged[-2])  # l'historique 9bel had message → cache (nafs lprefix f kol jawab)
     pieces: list[str] = []
     retried = False
+    marked = None
     for _ in range(8):  # max tool rounds
+        if len(merged) >= 3 and merged[-1]["role"] == "user" and isinstance(merged[-1]["content"], list) \
+                and merged[-1]["content"] and merged[-1]["content"][0].get("type") == "tool_result":
+            if marked is not None:
+                _unmark_cache(marked)  # max 4 cache breakpoints → nkhalliw ghir lekhrani
+            _mark_cache(merged[-1])  # tool rounds f nafs jawab → cache
+            marked = merged[-1]
         resp = await client.messages.create(
-            model=MODEL, max_tokens=400, system=system, tools=TOOLS, messages=merged)
+            model=model, max_tokens=400, system=system, tools=TOOLS, messages=merged)
         texts = [b.text.strip() for b in resp.content if b.type == "text" and b.text.strip()]
         if resp.stop_reason != "tool_use":
             pieces = texts  # ghir ljawab lekhrani (l'kalam li 9bel tools = tafkir, ma kaytsiftch)
