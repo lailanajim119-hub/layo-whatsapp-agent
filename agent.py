@@ -547,10 +547,10 @@ async def run_tool(phone: str, name: str, args: dict):
         imgs = _urls(e.get("images", []))
         sent = 0
         sent += await _send_grid(phone, imgs[:8], numbers=True)  # album (max 8)
-        for v in _urls(e.get("videos", []))[:1]:
+        for v in _urls(e.get("videos", []))[:1 if imgs else 3]:  # album ghir videos → 7ta 3 videos
             await wa.send_video(phone, v); sent += 1
         nm = k[4:] if k.startswith("tag:") else k
-        db.add_message(phone, "assistant", f"[Tsifat album dyal {nm}: {len(imgs)} tsawer]")
+        db.add_message(phone, "assistant", f"[Tsifat album dyal {nm}: {len(imgs)} tsawer, {len(e.get('videos', []))} videos]")
         return f"Tsifat album '{nm}' ({sent} messages). Goul ghir 'Ina wa7da 3jbatek ? 😊' (wla 'Ina couleur 3jbatek ? 😊')."
     if name == "send_sticker":
         import random
