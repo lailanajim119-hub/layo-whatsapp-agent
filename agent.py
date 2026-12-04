@@ -118,7 +118,8 @@ def product_videos(p: dict) -> list[str]:
     """Videos dyal lmontouj: men catalogue + li sifthom l'équipe (#video)."""
     dom = os.getenv("RAILWAY_PUBLIC_DOMAIN", "")
     own = [f"https://{dom}/media/{f}" for f in video_lib().get(p["id"], [])] if dom else []
-    return own + list(p.get("videos", []))
+    lib = [f"https://{dom}/media/{f}" for f in media_lib().get(p["id"], {}).get("videos", [])] if dom else []
+    return lib + own + list(p.get("videos", []))
 
 
 MEDIA_LIB = os.path.join(VIDEO_DIR, "media.json")  # {modèle wla "tag:marque": {"images": [...], "videos": [...]}}
@@ -187,6 +188,47 @@ POST_IMAGES: dict[str, tuple[float, list[str]]] = {}  # phone → tsawer dyal ak
 def remember_post(phone: str, urls: list[str]) -> None:
     if urls:
         POST_IMAGES[phone] = (time.time(), urls[:8])
+
+
+async def classify_media(img: bytes, mime: str, kind: str) -> dict:
+    """Tswira/video li siftat l'équipe bla caption → n3erfo ina modèle (b catalogue) + wasf (couleur...).
+    Kayrje3 {"product_id": str|None, "desc": str}."""
+    import base64 as _b64
+    tools = [t for t in TOOLS if t["name"] in ("search_products", "view_product_images")]
+    msgs = [{"role": "user", "content": [
+        {"type": "image", "source": {"type": "base64", "media_type": mime, "data": _b64.b64encode(img).decode()}},
+        {"type": "text", "text": f"Hadi {'tswira men video' if kind == 'videos' else 'tswira'} sawratha l'équipe dyal Layo "
+                                 "l wa7ed men lmontres dyalna. 3REF ina montouj f catalogue: wsef lmontre (marque, couleur "
+                                 "dyal cadran w bracelet, forme), 9elleb b search_products, chouf candidats b view_product_images. "
+                                 "F lekher jawb GHIR b JSON: {\"product_id\": \"...\" wla null, \"desc\": \"marque modèle couleur (9sir)\"}"}]}]
+    for _ in range(5):
+        r = await client.messages.create(model=MODEL, max_tokens=400, tools=tools, messages=msgs)
+        if r.stop_reason != "tool_use":
+            txt = " ".join(b.text for b in r.content if b.type == "text")
+            m = re.search(r"\{.*\}", txt, re.S)
+            try:
+                d = json.loads(m.group(0)) if m else {}
+            except Exception:
+                d = {}
+            pid = d.get("product_id")
+            return {"product_id": pid if pid in PRODUCTS else None, "desc": str(d.get("desc") or "")[:120]}
+        msgs.append({"role": "assistant", "content": [b.model_dump() for b in r.content]})
+        res = []
+        for b in r.content:
+            if b.type == "tool_use":
+                res.append({"type": "tool_result", "tool_use_id": b.id, "content": await run_tool("", b.name, b.input)})
+        msgs.append({"role": "user", "content": res})
+    return {"product_id": None, "desc": ""}
+
+
+def set_desc(key: str, fname: str, desc: str) -> None:
+    lib = media_lib()
+    lib.setdefault(key, {"images": [], "videos": []}).setdefault("desc", {})[fname] = desc
+    json.dump(lib, open(MEDIA_LIB, "w"))
+
+
+def own_videos(key: str) -> list[str]:
+    return _urls(media_lib().get(key, {}).get("videos", []))
 
 
 PENDING = os.path.join(VIDEO_DIR, "pending.json")

@@ -91,6 +91,8 @@ async def save_team_media(msg: dict, phone: str) -> bool:
     elif not cap and _LAST_TEAM.get("key") and time.time() - _LAST_TEAM.get("ts", 0) < 180:
         key, label = _LAST_TEAM["key"], _LAST_TEAM["label"]  # album: tsawer bla caption
         _LAST_TEAM["ts"] = time.time()
+    elif not cap:
+        return await auto_team_media(msg, phone, t)  # bla caption → l'agent y3ref lmodèle bo7do
     else:
         return False
 
@@ -114,6 +116,40 @@ async def save_team_media(msg: dict, phone: str) -> bool:
         await wa.send_text(phone, f"✅ Tzadat l {'album' if key.startswith('tag:') else 'modèle'}: *{label}* "
                                   f"({n['images']} tsawer, {n['videos']} videos){sent}\n"
                                   f"Sift lba9i dyal tsawer daba bla caption (f 3 d9ay9) w ghadi ytzadou m3ah 📸")
+    return True
+
+
+async def auto_team_media(msg: dict, phone: str, t: str) -> bool:
+    """L'équipe sift tswira/video bla caption → l'agent kay3ref ina modèle (b catalogue) w kayrtbha m3ah."""
+    media = await wa.download_media(msg[t]["id"])
+    if not media:
+        await wa.send_text(phone, "⚠️ Ma tchargatch, 3awd siftha.")
+        return True
+    kind = "videos" if t == "video" else "images"
+    if kind == "images":
+        look = (media[0], media[1].split(";")[0])
+    else:
+        frames = await asyncio.to_thread(video_frames, media[0], 1)
+        look = frames[0] if frames else None
+    info = {"product_id": None, "desc": ""}
+    if look:
+        try:
+            info = await agent.classify_media(look[0], look[1], kind)
+        except Exception as e:
+            print("classify error:", repr(e)[:150])
+    key = info["product_id"] or "tag:" + (agent.tag_key(info["desc"]) or "divers")
+    fname = agent.add_media(key, media[0], kind)
+    agent.set_desc(key, fname, info["desc"])
+    name = agent.PRODUCTS[info["product_id"]]["name"] if info["product_id"] else info["desc"] or "?"
+    print(f"media équipe ({kind}) → {key} ({name})")
+    clients = agent.pop_pending(key) if kind == "videos" and info["product_id"] else []
+    url = f"https://{os.getenv('RAILWAY_PUBLIC_DOMAIN', '')}/media/{fname}"
+    for c in clients:
+        await wa.send_video(c, url, caption="Hahia lvideo ❤️ 3jbatek ?")
+        db.add_message(c, "assistant", "[Video dyal lmodèle tsiftat] Hahia lvideo ❤️ 3jbatek ?")
+    sent = f" — 📤 tsiftat l {len(clients)} client" if clients else ""
+    ok = "✅" if info["product_id"] else "⚠️ (ma l9itouch f site, tsjel b had smiya)"
+    await wa.send_text(phone, f"{ok} {'🎥' if kind == 'videos' else '📸'} {name}{sent}")
     return True
 
 
