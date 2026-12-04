@@ -356,7 +356,12 @@ async def incoming(request: Request, bg: BackgroundTasks):
                 to = echo.get("to")
                 ts = int(echo.get("timestamp") or 0)
                 db.archive(to, "team", (echo.get("text") or {}).get("body") or f"[{echo.get('type')}]", ts)
-                if to and time.time() - ts < 300:  # ghir les messages jdad (machi l'archive)
+                etxt = (echo.get("text") or {}).get("body") or ""
+                recent_agent = [m["content"] for m in db.history(to, limit=6) if m["role"] == "assistant"] if to else []
+                own = (etxt and any(etxt.strip() in r for r in recent_agent)) or \
+                      (not etxt and time.time() - wa._last.get(to, 0) < 30)  # echo dyal message/tswira sifto l'agent rasso
+                if to and time.time() - ts < 300 and not own:  # ghir les messages jdad dyal l'équipe
+                    print(f"...{to[-4:]}: l'équipe jawbat men tilifon ({echo.get('type')}) → l'agent ysket {HUMAN_PAUSE_HOURS}h")
                     db.update_client(to, human_until=time.time() + HUMAN_PAUSE_HOURS * 3600)
                     body_txt = (echo.get("text") or {}).get("body") or f"[{echo.get('type')}]"
                     db.add_message(to, "assistant", f"[L'équipe jawbat men tilifon]: {body_txt}")
