@@ -71,8 +71,11 @@ async def save_team_media(msg: dict, phone: str) -> bool:
         prod = None
         for url in links.find_urls(q):
             prod = agent.product_from_url(url) or prod
+        post_links = [u for u in links.find_urls(q) if "layoaccessoires" not in u]
         if prod:
             key, label = prod["id"], prod["name"]
+        elif post_links:  # album dyal pub/post (Instagram/Facebook) → ay client ysift had lien yakhod had tsawer
+            key, label = links.pub_key(post_links[0]), "post " + links.pub_key(post_links[0])
         elif q and not links.find_urls(q):
             key, label = "tag:" + agent.tag_key(q), q
         elif t == "video" and tag == "#video":  # "#video" bo7dha → client li kaytsnna
@@ -362,6 +365,14 @@ async def handle_message(msg: dict, profile_name: str | None):
             got = await links.fetch_image(ad_img)
             if got:
                 extra_images.append(got)
+        src = ref.get("source_url") or ""
+        if src:
+            alb = links.pub_key(src)
+            if alb in agent.media_lib():
+                db.update_client(phone, ad_info=info + f" | album={alb}")
+            igp = await ig.post(src)
+            if igp:
+                agent.remember_post(phone, igp.get("urls", []))
 
     text = message_to_text(msg)
     rp = (msg.get("context") or {}).get("referred_product")
@@ -407,9 +418,15 @@ async def handle_message(msg: dict, profile_name: str | None):
             text += f"\n[Lien dyal pub/post dyalna = had lmontouj: {agent.product_line(prod)}]"
             db.update_client(phone, product_id=pid)
             continue
+        alb = links.pub_key(url)
+        if alb in agent.media_lib():
+            n = agent.media_count(alb)
+            text += (f"\n[Had lpost/pub 3ndo album dyal l'équipe ({n['images']} tsawer, {n['videos']} videos): "
+                     f"ila bgha ychouf lalwan/tsawer → send_album('{alb}')]")
         igp = await ig.post(url)  # post Instagram dyalna → API officielle (kol tsawer dyal carrousel)
         if igp and igp["images"]:
             extra_images.extend(igp["images"])
+            agent.remember_post(phone, igp.get("urls", []))
             text += (f"\n[Post Instagram dyalna ({igp['type']}, {igp['n']} élément(s)) — caption: {igp['caption']!r} — "
                      f"{len(igp['images'])} tswira lteht. 9aren kol tswira m3a catalogue (search_products + "
                      f"view_product_images). Ila fih bzaf dyal lmodèles/alwan w lclient ma 7eddedch → "

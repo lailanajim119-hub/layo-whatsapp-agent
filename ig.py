@@ -119,4 +119,5 @@ async def post(url: str) -> dict | None:
             images.append(got)
     print(f"Instagram post {code}: {len(items)} items, {len(images)} tsawer")
     return {"caption": (m.get("caption") or "")[:500], "images": images, "n": len(items),
+            "urls": [u for u in urls if u][:8],
             "type": m.get("media_type")}

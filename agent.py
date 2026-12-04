@@ -163,11 +163,13 @@ def media_count(key: str) -> dict:
 
 def albums() -> list[tuple[str, int, int]]:
     """Albums dyal marques/collections: [(smiya, n tsawer, n videos)]"""
-    return [(k[4:], len(v.get("images", [])), len(v.get("videos", [])))
-            for k, v in media_lib().items() if k.startswith("tag:")]
+    return [(k[4:] if k.startswith("tag:") else k, len(v.get("images", [])), len(v.get("videos", [])))
+            for k, v in media_lib().items() if k.startswith(("tag:", "ig:", "http"))]
 
 
 def find_album(q: str) -> str | None:
+    if q in media_lib():
+        return q
     qk = tag_key(q)
     keys = [k for k in media_lib() if k.startswith("tag:")]
     for k in keys:
@@ -177,6 +179,14 @@ def find_album(q: str) -> str | None:
         if k[4:] in qk or qk in k[4:]:
             return k
     return None
+
+
+POST_IMAGES: dict[str, tuple[float, list[str]]] = {}  # phone → tsawer dyal akhir post/pub li sift (alwan)
+
+
+def remember_post(phone: str, urls: list[str]) -> None:
+    if urls:
+        POST_IMAGES[phone] = (time.time(), urls[:8])
 
 
 PENDING = os.path.join(VIDEO_DIR, "pending.json")
@@ -328,6 +338,17 @@ TOOLS = [
         "input_schema": {"type": "object", "properties": {"album": {"type": "string"}}, "required": ["album"]},
     },
     {
+        "name": "send_post_colors",
+        "description": "Lclient sift post/pub (carrousel) w bgha ychouf lalwan/lmodèles li fih → kaysift ga3 tsawer "
+                       "dyal dak lpost f tswira wa7da b numéros.",
+        "input_schema": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "view_albums",
+        "description": "Chouf b 3inik tswira lwla dyal kol album (bach t3ref ina album dyal tswira li sift lclient).",
+        "input_schema": {"type": "object", "properties": {}},
+    },
+    {
         "name": "send_sticker",
         "description": "Sift sticker sghir (bhal bnadem) — mor commande wla mnin lclient ychokrek. Mra wa7da f lmo7adata.",
         "input_schema": {
@@ -452,6 +473,25 @@ async def run_tool(phone: str, name: str, args: dict):
         if sent:
             db.add_message(phone, "assistant", f"[Tsiftou {sent} tsawer/videos dyal: {p['name']}]")
         return f"Tsiftou {sent} media dyal {p['name']}." if sent else "Ma kayninch media l had lmontouj."
+    if name == "send_post_colors":
+        ts, urls = POST_IMAGES.get(phone, (0, []))
+        if not urls or time.time() - ts > 48 * 3600:
+            return "Ma kayninch tsawer dyal post 3la had lclient. Jarreb send_album wla send_product_media."
+        sent = 0
+        for i in range(0, len(urls), 4):
+            sent += await _send_grid(phone, urls[i:i + 4], numbers=True)
+        db.add_message(phone, "assistant", f"[Tsifat ga3 lalwan/tsawer dyal lpost ({len(urls)})]")
+        return f"Tsifat {len(urls)} tsawer dyal lpost b numéros. Goul ghir 'Ina couleur 3jbatek ? 😊'."
+    if name == "view_albums":
+        blocks = []
+        for k, v in list(media_lib().items()):
+            imgs = _urls(v.get("images", []))
+            if k.startswith(("tag:", "ig:", "http")) and imgs:
+                blocks.append({"type": "text", "text": f"album='{k}':"})
+                blocks.append({"type": "image", "source": {"type": "url", "url": imgs[0]}})
+            if len(blocks) >= 16:
+                break
+        return blocks or "Ma kayn 7ta album."
     if name == "send_album":
         k = find_album(args.get("album", ""))
         if not k:
@@ -463,8 +503,9 @@ async def run_tool(phone: str, name: str, args: dict):
             sent += await _send_grid(phone, imgs[i:i + 4], numbers=True)
         for v in _urls(e.get("videos", []))[:1]:
             await wa.send_video(phone, v); sent += 1
-        db.add_message(phone, "assistant", f"[Tsifat album dyal {k[4:]}: {len(imgs)} tsawer]")
-        return f"Tsifat album '{k[4:]}' ({sent} messages). Goul ghir 'Ina wa7da 3jbatek ? 😊'."
+        nm = k[4:] if k.startswith("tag:") else k
+        db.add_message(phone, "assistant", f"[Tsifat album dyal {nm}: {len(imgs)} tsawer]")
+        return f"Tsifat album '{nm}' ({sent} messages). Goul ghir 'Ina wa7da 3jbatek ? 😊' (wla 'Ina couleur 3jbatek ? 😊')."
     if name == "send_sticker":
         import random
         stickers = CATALOG.get("stickers", {})
