@@ -20,7 +20,9 @@ OWNER = os.getenv("OWNER_PHONE", "")
 client = AsyncAnthropic(timeout=60, max_retries=1)
 
 BASE_DIR = Path(__file__).parent
-SYSTEM_TEMPLATE = (BASE_DIR / "system_prompt.md").read_text(encoding="utf-8")
+# PROMPT_VERSION=rules → l'version l9dima (b ga3 les règles) | sinon → l'version jdida (smart)
+PROMPT_FILE = "system_prompt_rules.md" if os.getenv("PROMPT_VERSION", "smart") == "rules" else "system_prompt.md"
+SYSTEM_TEMPLATE = (BASE_DIR / PROMPT_FILE).read_text(encoding="utf-8")
 CATALOG: dict = {}
 PRODUCTS: dict = {}
 _INDEX: dict = {}
