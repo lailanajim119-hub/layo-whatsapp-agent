@@ -477,6 +477,16 @@ async def handle_message(msg: dict, profile_name: str | None):
                 agent.remember_post(phone, igp.get("urls", []))
 
     text = message_to_text(msg)
+    agent.REPLY_CTX.pop(phone, None)
+    ctx_id = (msg.get("context") or {}).get("id")
+    rs = agent.sent_media(ctx_id)
+    if rs:  # lclient dar reply 3la tswira li sift l'agent
+        agent.REPLY_CTX[phone] = rs
+        got = await links.fetch_image(rs["url"])
+        if got:
+            extra_images.append(got)
+        text += ("\n[Lclient dar REPLY 3la wa7da men tsawer li sifti (hiya tswira li lteht). Hiya lmodèle li kayhder 3lih. "
+                 "Ila bgha video → send_video_for_photo. Ila bgha taman → M2. MA TSOWLOUCH ina wa7da / ina numéro.]")
     rp = (msg.get("context") or {}).get("referred_product")
     if rp:  # lclient kaysowl 3la produit men catalogue WhatsApp (catalogue mfssoul 3la site)
         cp = await wa_catalog.product(rp.get("catalog_id"), rp.get("product_retailer_id"))

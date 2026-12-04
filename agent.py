@@ -391,6 +391,13 @@ TOOLS = [
         "input_schema": {"type": "object", "properties": {}},
     },
     {
+        "name": "send_video_for_photo",
+        "description": "Lclient dar REPLY 3la tswira li sifti (f message kayban '[Lclient dar reply 3la tswira...]') w bgha "
+                       "video dyalha → kaysift video dyal had lmodèle ila kayn, sinon kay3lem l'équipe b had tswira. "
+                       "MA TSOWLOUCH 'ina numéro'.",
+        "input_schema": {"type": "object", "properties": {}},
+    },
+    {
         "name": "view_last_shown",
         "description": "Chouf b 3inik tsawer li 3ad sifti l had lclient (b numéros n°1, n°2...). Sta3mlha MLLI lclient "
                        "kaytkellem 3la wa7da menhom ('noir', 'lkhdra', 'n°2', 'hadi', 'lwla') bach t3ref ina wa7da — "
@@ -494,34 +501,47 @@ def last_shown(phone: str) -> dict:
     return s if s and time.time() - s.get("ts", 0) < 48 * 3600 else {}
 
 
-async def _send_grid(phone: str, urls: list[str], numbers: bool, source: str = "", remember: bool = True) -> int:
-    """Kaysift tsawer b7al album dyal WhatsApp (4+ tsawer wra ba3dhom bla ktaba → WhatsApp kayjem3hom).
-    Ila kanou 2-3 tsawer → kanjem3ohom f tswira wa7da (grille), 7it WhatsApp ma kaydirch album l a9el men 4."""
+REPLY_CTX: dict[str, dict] = {}  # phone → tswira li dar 3liha lclient reply (f had message)
+SENT_MEDIA = os.path.join(VIDEO_DIR, "sent_media.json")  # wamid dyal kol tswira tsiftat → {url, source}
+
+
+def _sent_all() -> dict:
+    try:
+        return json.load(open(SENT_MEDIA))
+    except Exception:
+        return {}
+
+
+def remember_sent(wamid: str, phone: str, url: str, source: str) -> None:
+    if not wamid:
+        return
+    d = {k: v for k, v in _sent_all().items() if time.time() - v.get("ts", 0) < 7 * 86400}
+    d[wamid] = {"phone": phone, "url": url, "source": source, "ts": time.time()}
+    os.makedirs(VIDEO_DIR, exist_ok=True)
+    json.dump(d, open(SENT_MEDIA, "w"))
+
+
+def sent_media(wamid: str) -> dict | None:
+    return _sent_all().get(wamid) if wamid else None
+
+
+async def send_tracked_image(phone: str, url: str, source: str = "") -> None:
+    res = await wa.send_image(phone, url)
+    try:
+        wamid = (res.get("messages") or [{}])[0].get("id")
+    except Exception:
+        wamid = None
+    remember_sent(wamid, phone, url, source)
+
+
+async def _send_grid(phone: str, urls: list[str], numbers: bool = False, source: str = "", remember: bool = True) -> int:
+    """Kaysift tsawer wa7da wra lokhra (4+ → WhatsApp kayjem3hom album). Kol tswira kanfakrou fiha (reply)."""
     urls = [u for u in urls if u][:8]
     if remember:
         remember_shown(phone, urls, source)
-    if len(urls) >= 4:
-        for u in urls:
-            await wa.send_image(phone, u)
-        return len(urls)
-    import links
-    import collage
-    imgs = []
     for u in urls:
-        got = await links.fetch_image(u)
-        if got:
-            imgs.append(got[0])
-    dom = os.getenv("RAILWAY_PUBLIC_DOMAIN", "")
-    if len(imgs) >= 2 and dom:
-        try:
-            name = collage.save(collage.make(imgs, numbers=numbers), VIDEO_DIR)
-            await wa.send_image(phone, f"https://{dom}/media/{name}")
-            return 1
-        except Exception as e:
-            print("collage error:", repr(e)[:150])
-    for u in urls[:2]:
-        await wa.send_image(phone, u)
-    return min(len(urls), 2)
+        await send_tracked_image(phone, u, source)
+    return len(urls)
 
 
 async def run_tool(phone: str, name: str, args: dict):
@@ -613,6 +633,24 @@ async def run_tool(phone: str, name: str, args: dict):
             if len(blocks) >= 16:
                 break
         return blocks or "Ma kayn 7ta album."
+    if name == "send_video_for_photo":
+        r = REPLY_CTX.get(phone)
+        if not r:
+            return "Ma kaynach tswira li dar 3liha reply. Sta3mel view_last_shown."
+        src = r.get("source", "")
+        vids = own_videos(src) if src else []
+        if not vids and src in PRODUCTS:
+            vids = product_videos(PRODUCTS[src])
+        if vids:
+            await wa.send_video(phone, vids[0])
+            db.add_message(phone, "assistant", "[Tsifat video dyal lmodèle li dar 3lih reply]")
+            return "Tsifat lvideo. Kteb ghir jumla 9sira (mital 'Hahia ❤️')."
+        if OWNER:
+            await wa.notify_owner(OWNER, f"🎥 Client +{phone} bgha VIDEO dyal had lmodèle (tswira lteht) — sift lih video men tilifon")
+            await wa.send_image(OWNER, r["url"])
+        add_pending(src or "?", phone)
+        db.add_message(phone, "assistant", "[Video ma kaynach — l'équipe tnotifyat b tswira]")
+        return "Ma kaynach video f system — l'équipe tnotifyat b had tswira. Goul GHIR: 'Daba nsiftlek video ❤️'."
     if name == "view_last_shown":
         s = last_shown(phone)
         if not s:
@@ -629,9 +667,9 @@ async def run_tool(phone: str, name: str, args: dict):
         if not pick:
             return "Had numéros ma kaynin. Sta3mel view_last_shown."
         if len(pick) == 1:
-            await wa.send_image(phone, pick[0])
+            await send_tracked_image(phone, pick[0], s.get("source", ""))
         else:
-            await _send_grid(phone, pick, numbers=False, remember=False)
+            await _send_grid(phone, pick, remember=False, source=s.get("source", ""))
         sent_v = 0
         if args.get("with_video"):
             src = s.get("source", "")
@@ -640,8 +678,11 @@ async def run_tool(phone: str, name: str, args: dict):
                 vids = product_videos(PRODUCTS[src])
             for v in vids[:1]:
                 await wa.send_video(phone, v); sent_v += 1
+        if args.get("with_video") and not sent_v and OWNER:
+            await wa.notify_owner(OWNER, f"🎥 Client +{phone} bgha VIDEO dyal had lmodèle (tswira lteht) — sift lih video men tilifon")
+            await wa.send_image(OWNER, pick[0])
         db.add_message(phone, "assistant", f"[3awd sift n°{args.get('numbers')}{' + video' if sent_v else ''}]")
-        extra = "" if not args.get("with_video") or sent_v else " (ma kaynach video dyalha — goul 'Daba nsiftlek video ❤️' w dir handoff)"
+        extra = "" if not args.get("with_video") or sent_v else " (ma kaynach video dyalha f system — l'équipe tnotifyat. Goul GHIR 'Daba nsiftlek video ❤️')"
         return f"Tsiftat n°{args.get('numbers')}{' + video' if sent_v else ''}.{extra} Kteb ghir jumla 9sira (mital M2 ila ma3tach taman)."
     if name == "send_album":
         k = find_album(args.get("album", ""))
