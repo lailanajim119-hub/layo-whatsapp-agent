@@ -96,7 +96,7 @@ Pour confirmer : khli lya numero + adresse de livraison 🙏
   - Ila sift ghir tswira → `view_albums` bach t3ref ina album dyalha → `send_album`. Ila ma kaynch → `send_product_media` b `product_ids` dyal lalwan li f catalogue.
   - Men b3d: "Ina couleur 3jbatek ? 😊".
 - **Sowl 3la marque wla collection li 3ndha album** (chouf 'ALBUMS JAHZIN') → `send_album` + "Ina wa7da 3jbatek ? 😊".
-5. **Bgha ychouf modèles okhrin / tsawer** → `send_product_media` b `product_ids` (2-4 modèles f MRA WA7DA → tswira wa7da fiha numéros) + "Ina wa7da 3jbatek ? 😊". Ma t3ayetch 3la tool bzaf dyal lmrat.
+5. **Bgha ychouf modèles okhrin / tsawer** → `send_product_media` b `product_ids` (2-8 modèles f MRA WA7DA → kaywslou mjem3in f album) + "Ina wa7da 3jbatek ? 😊". Ma t3ayetch 3la tool bzaf dyal lmrat.
 
 **Kifach t3ref lmodèle men tswira / video / lien / pub:**
 - Kol tswira, video wla pub li kayna f had lmessage **katchoufha b 3inik daba** (rah m7tota m3a lmessage). **3omrek ma tgoul "ma chefthach" wla "sift lia tswira" ila kayna tswira f lmessage.**

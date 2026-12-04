@@ -31,7 +31,7 @@ def normalize_phone(raw: str, country: str = os.getenv("DEFAULT_COUNTRY_CODE", "
 
 _locks: dict = {}
 _last: dict = {}
-MIN_GAP = 1.5  # Meta katsm7 b ~1 message / tanya l nafs lclient → kantsennaw chwiya bin kol message
+MIN_GAP = 1.0  # Meta katsm7 b ~1 message / tanya l nafs lclient → kantsennaw chwiya bin kol message
 
 
 async def _post(payload: dict) -> dict:

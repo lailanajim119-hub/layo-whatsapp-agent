@@ -325,7 +325,7 @@ TOOLS = [
             "properties": {
                 "product_id": {"type": "string", "description": "Montouj wa7ed (kol tsawer dyalo f tswira wa7da)"},
                 "product_ids": {"type": "array", "items": {"type": "string"},
-                                "description": "2-4 dyal lmodèles → tswira wa7da fiha numéros 1-4 (bach ykhtar)"},
+                                "description": "2-8 dyal lmodèles/alwan → kaytsiftou mjem3in f album wa7ed"},
                 "kind": {"type": "string", "enum": ["images", "videos", "both"]},
             },
             "required": ["kind"],
@@ -391,11 +391,17 @@ TOOLS = [
 
 
 async def _send_grid(phone: str, urls: list[str], numbers: bool) -> int:
-    """Kayjem3 tsawer f tswira wa7da w kaysiftha. Ila ma khdmatch → kaysift 2 tsawer 3adiyin."""
+    """Kaysift tsawer b7al album dyal WhatsApp (4+ tsawer wra ba3dhom bla ktaba → WhatsApp kayjem3hom).
+    Ila kanou 2-3 tsawer → kanjem3ohom f tswira wa7da (grille), 7it WhatsApp ma kaydirch album l a9el men 4."""
+    urls = [u for u in urls if u][:8]
+    if len(urls) >= 4:
+        for u in urls:
+            await wa.send_image(phone, u)
+        return len(urls)
     import links
     import collage
     imgs = []
-    for u in urls[:4]:
+    for u in urls:
         got = await links.fetch_image(u)
         if got:
             imgs.append(got[0])
@@ -428,7 +434,7 @@ async def run_tool(phone: str, name: str, args: dict):
                 blocks.append({"type": "image", "source": {"type": "url", "url": p["images"][0]}})
         return blocks or "Ma l9itch tsawer l had les ids."
     if name == "send_product_media":
-        ids = [i for i in (args.get("product_ids") or []) if i in PRODUCTS][:4]
+        ids = [i for i in (args.get("product_ids") or []) if i in PRODUCTS][:8]
         if args.get("product_id") in PRODUCTS and args["product_id"] not in ids:
             ids.insert(0, args["product_id"])
         if not ids:
@@ -439,21 +445,21 @@ async def run_tool(phone: str, name: str, args: dict):
             # Kol tsawer f tswira wa7da (grille) — machi wa7da wra lokhra
             if len(ids) > 1:
                 urls = [(own_images(i) + PRODUCTS[i].get("images", []))[0] for i in ids
-                        if own_images(i) or PRODUCTS[i].get("images")][:4]
+                        if own_images(i) or PRODUCTS[i].get("images")][:8]
                 label = "lmodèles: " + " | ".join(f"{k + 1}) {PRODUCTS[i]['name']}" for k, i in enumerate(ids))
             else:
-                urls = (own_images(p["id"]) + p.get("images", []))[:4]  # tsawer dyalna l7a9i9iyin 9bel dyal site
+                urls = (own_images(p["id"]) + p.get("images", []))[:6]  # tsawer dyalna l7a9i9iyin 9bel dyal site
                 label = p["name"]
             sent = await _send_grid(phone, urls, numbers=len(ids) > 1)
             if sent:
                 db.update_client(phone, product_id=p["id"])
                 db.add_message(phone, "assistant", f"[Tsifat tswira wa7da fiha {label}]")
                 if args["kind"] == "images":
-                    return (f"Tsifat tswira wa7da (grille) fiha {label}. Ila kanou bzaf, lclient kaychouf numéros 1-4 — "
-                            f"goul lih ghir 'Ina wa7da 3jbatek ? 😊' (wla 'Hadi yak ? 😊' ila wa7d).")
+                    return (f"Tsiftou tsawer mjem3in (album) dyal {label}. "
+                            f"Goul lih ghir 'Ina wa7da 3jbatek ? 😊' (wla 'Hadi yak ? 😊' ila wa7d).")
         if args["kind"] in ("videos", "both"):
             vids = product_videos(p)
-            for url in vids[:max(1, n // 2)]:
+            for url in vids[:1]:
                 await wa.send_video(phone, url); sent += 1
             if not vids:
                 # Ma kaynach video f system → nsifto tsawer + l'équipe tsift video men tilifon
@@ -478,8 +484,7 @@ async def run_tool(phone: str, name: str, args: dict):
         if not urls or time.time() - ts > 48 * 3600:
             return "Ma kayninch tsawer dyal post 3la had lclient. Jarreb send_album wla send_product_media."
         sent = 0
-        for i in range(0, len(urls), 4):
-            sent += await _send_grid(phone, urls[i:i + 4], numbers=True)
+        sent += await _send_grid(phone, urls[:8], numbers=True)
         db.add_message(phone, "assistant", f"[Tsifat ga3 lalwan/tsawer dyal lpost ({len(urls)})]")
         return f"Tsifat {len(urls)} tsawer dyal lpost b numéros. Goul ghir 'Ina couleur 3jbatek ? 😊'."
     if name == "view_albums":
@@ -499,8 +504,7 @@ async def run_tool(phone: str, name: str, args: dict):
         e = media_lib()[k]
         imgs = _urls(e.get("images", []))
         sent = 0
-        for i in range(0, min(len(imgs), 8), 4):  # max 2 tsawer (grilles) dyal 4
-            sent += await _send_grid(phone, imgs[i:i + 4], numbers=True)
+        sent += await _send_grid(phone, imgs[:8], numbers=True)  # album (max 8)
         for v in _urls(e.get("videos", []))[:1]:
             await wa.send_video(phone, v); sent += 1
         nm = k[4:] if k.startswith("tag:") else k
