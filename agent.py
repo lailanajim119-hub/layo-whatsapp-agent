@@ -121,6 +121,64 @@ def product_videos(p: dict) -> list[str]:
     return own + list(p.get("videos", []))
 
 
+MEDIA_LIB = os.path.join(VIDEO_DIR, "media.json")  # {modèle wla "tag:marque": {"images": [...], "videos": [...]}}
+
+
+def tag_key(s: str) -> str:
+    return re.sub(r"[^a-z0-9]+", " ", _norm(s)).strip()
+
+
+def media_lib() -> dict:
+    try:
+        return json.load(open(MEDIA_LIB))
+    except Exception:
+        return {}
+
+
+def add_media(key: str, data: bytes, kind: str) -> str:
+    os.makedirs(VIDEO_DIR, exist_ok=True)
+    lib = media_lib()
+    ext = "mp4" if kind == "videos" else "jpg"
+    fname = f"a_{re.sub(r'[^a-zA-Z0-9]', '', key)[:30]}_{int(time.time() * 1000)}.{ext}"
+    open(os.path.join(VIDEO_DIR, fname), "wb").write(data)
+    lib.setdefault(key, {"images": [], "videos": []}).setdefault(kind, []).append(fname)
+    json.dump(lib, open(MEDIA_LIB, "w"))
+    return fname
+
+
+def _urls(fnames: list[str]) -> list[str]:
+    dom = os.getenv("RAILWAY_PUBLIC_DOMAIN", "")
+    return [f"https://{dom}/media/{f}" for f in fnames] if dom else []
+
+
+def own_images(key: str) -> list[str]:
+    return _urls(media_lib().get(key, {}).get("images", []))
+
+
+def media_count(key: str) -> dict:
+    e = media_lib().get(key, {})
+    vids = len(e.get("videos", [])) + (len(video_lib().get(key, [])) if not key.startswith("tag:") else 0)
+    return {"images": len(e.get("images", [])), "videos": vids}
+
+
+def albums() -> list[tuple[str, int, int]]:
+    """Albums dyal marques/collections: [(smiya, n tsawer, n videos)]"""
+    return [(k[4:], len(v.get("images", [])), len(v.get("videos", [])))
+            for k, v in media_lib().items() if k.startswith("tag:")]
+
+
+def find_album(q: str) -> str | None:
+    qk = tag_key(q)
+    keys = [k for k in media_lib() if k.startswith("tag:")]
+    for k in keys:
+        if k[4:] == qk:
+            return k
+    for k in keys:
+        if k[4:] in qk or qk in k[4:]:
+            return k
+    return None
+
+
 PENDING = os.path.join(VIDEO_DIR, "pending.json")
 
 
@@ -264,6 +322,12 @@ TOOLS = [
         },
     },
     {
+        "name": "send_album",
+        "description": "Sift tsawer/videos l7a9i9iyin dyal marque wla collection (album li sawratou l'équipe). "
+                       "Chouf 'ALBUMS JAHZIN' f ma3loumat. Ila lclient sowl 3la had lmarque/collection → sifto.",
+        "input_schema": {"type": "object", "properties": {"album": {"type": "string"}}, "required": ["album"]},
+    },
+    {
         "name": "send_sticker",
         "description": "Sift sticker sghir (bhal bnadem) — mor commande wla mnin lclient ychokrek. Mra wa7da f lmo7adata.",
         "input_schema": {
@@ -353,10 +417,11 @@ async def run_tool(phone: str, name: str, args: dict):
         if args["kind"] in ("images", "both"):
             # Kol tsawer f tswira wa7da (grille) — machi wa7da wra lokhra
             if len(ids) > 1:
-                urls = [PRODUCTS[i]["images"][0] for i in ids if PRODUCTS[i].get("images")][:4]
+                urls = [(own_images(i) + PRODUCTS[i].get("images", []))[0] for i in ids
+                        if own_images(i) or PRODUCTS[i].get("images")][:4]
                 label = "lmodèles: " + " | ".join(f"{k + 1}) {PRODUCTS[i]['name']}" for k, i in enumerate(ids))
             else:
-                urls = p.get("images", [])[:4]
+                urls = (own_images(p["id"]) + p.get("images", []))[:4]  # tsawer dyalna l7a9i9iyin 9bel dyal site
                 label = p["name"]
             sent = await _send_grid(phone, urls, numbers=len(ids) > 1)
             if sent:
@@ -387,6 +452,19 @@ async def run_tool(phone: str, name: str, args: dict):
         if sent:
             db.add_message(phone, "assistant", f"[Tsiftou {sent} tsawer/videos dyal: {p['name']}]")
         return f"Tsiftou {sent} media dyal {p['name']}." if sent else "Ma kayninch media l had lmontouj."
+    if name == "send_album":
+        k = find_album(args.get("album", ""))
+        if not k:
+            return "Had l'album ma kaynch. Albums li kaynin: " + ", ".join(x[0] for x in albums())
+        e = media_lib()[k]
+        imgs = _urls(e.get("images", []))
+        sent = 0
+        for i in range(0, min(len(imgs), 8), 4):  # max 2 tsawer (grilles) dyal 4
+            sent += await _send_grid(phone, imgs[i:i + 4], numbers=True)
+        for v in _urls(e.get("videos", []))[:1]:
+            await wa.send_video(phone, v); sent += 1
+        db.add_message(phone, "assistant", f"[Tsifat album dyal {k[4:]}: {len(imgs)} tsawer]")
+        return f"Tsifat album '{k[4:]}' ({sent} messages). Goul ghir 'Ina wa7da 3jbatek ? 😊'."
     if name == "send_sticker":
         import random
         stickers = CATALOG.get("stickers", {})
@@ -414,6 +492,10 @@ async def run_tool(phone: str, name: str, args: dict):
 def build_system(phone: str) -> list[dict]:
     c = db.get_client(phone)
     ctx = []
+    al = albums()
+    if al:
+        ctx.append("ALBUMS JAHZIN (tsawer l7a9i9iyin dyal l'équipe → send_album): "
+                   + ", ".join(f"{n} ({i} tsawer, {v} videos)" for n, i, v in al))
     if c.get("name"):
         ctx.append(f"Smiya dyal lclient f WhatsApp: {c['name']!r} → khmmen wach rajel wla mra (smiya maghribiya/3arabiya/française) "
                    f"bach tkhtar M1 (sidi / ma belle).")

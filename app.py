@@ -49,38 +49,68 @@ pending_images: dict[str, list[str]] = defaultdict(list)
 DEBOUNCE_SECONDS = 2
 
 
-async def save_team_video(msg: dict, phone: str) -> bool:
-    """L'équipe (OWNER_PHONE) katsift video l numero Layo b caption '#video <lien wla smiya>' → katzad l bibliothèque."""
-    if msg.get("type") != "video" or phone != OWNER:
+_LAST_TEAM: dict = {}  # akhir album/modèle li l'équipe kat3mmer (bach tsawer bla caption ytzadou m3ah)
+TEAM_TAGS = ("#photos", "#photo", "#video", "#album", "#media")
+
+
+async def save_team_media(msg: dict, phone: str) -> bool:
+    """L'équipe (OWNER_PHONE) katsift tsawer/videos l numero Layo:
+    - '#photo <lien site>' / '#video <lien site>' → tsawer/video dyal dak lmodèle
+    - '#photo Daniel Wellington' / '#album Collection été' → album dyal marque / collection
+    - tsawer bla caption f 3 d9ay9 mor wa7da b caption → kaymchiw l nafs l'album
+    - '#video' bo7dha → l akhir client li kaytsnna video"""
+    t = msg.get("type")
+    if t not in ("image", "video") or phone != OWNER:
         return False
-    cap = (msg["video"].get("caption") or "").strip()
-    if not (cap.lower().startswith("#video") or "layoaccessoires" in cap.lower()):
+    cap = (msg[t].get("caption") or "").strip()
+    low = cap.lower()
+    tag = next((x for x in TEAM_TAGS if low.startswith(x)), None)
+    key, label, pending_mode = None, "", False
+    if tag or "layoaccessoires" in low:
+        q = cap[len(tag):].strip() if tag else cap
+        prod = None
+        for url in links.find_urls(q):
+            prod = agent.product_from_url(url) or prod
+        if prod:
+            key, label = prod["id"], prod["name"]
+        elif q and not links.find_urls(q):
+            key, label = "tag:" + agent.tag_key(q), q
+        elif t == "video" and tag == "#video":  # "#video" bo7dha → client li kaytsnna
+            pend = agent.pending_videos()
+            prod = agent.PRODUCTS.get(pend[-1]["pid"]) if pend else None
+            if prod:
+                key, label, pending_mode = prod["id"], prod["name"], True
+        if not key:
+            await wa.send_text(phone, "⚠️ Ma fhemtch l'album. Kteb f caption:\n#photo + lien dyal lmodèle f site\n"
+                                      "wla #photo + smiya dyal marque/collection (mital: #photo Daniel Wellington)")
+            return True
+        _LAST_TEAM.update(key=key, label=label, ts=time.time())
+    elif not cap and _LAST_TEAM.get("key") and time.time() - _LAST_TEAM.get("ts", 0) < 180:
+        key, label = _LAST_TEAM["key"], _LAST_TEAM["label"]  # album: tsawer bla caption
+        _LAST_TEAM["ts"] = time.time()
+    else:
         return False
-    q = cap[6:].strip() if cap.lower().startswith("#video") else cap
-    prod = None
-    for url in links.find_urls(q):
-        prod = agent.product_from_url(url) or prod
-    if not prod and q:
-        found = agent.search(q, limit=1)
-        prod = found[0] if found else None
-    if not prod:  # ghir "#video" → akhir modèle li chi client kaytsnah
-        pend = agent.pending_videos()
-        prod = agent.PRODUCTS.get(pend[-1]["pid"]) if pend else None
-    if not prod:
-        await wa.send_text(phone, "⚠️ Ma l9itch had lmodèle. 3awd sift video b caption: #video + lien dyal lmontouj f site")
-        return True
-    media = await wa.download_media(msg["video"]["id"])
+
+    media = await wa.download_media(msg[t]["id"])
     if not media:
-        await wa.send_text(phone, "⚠️ Ma tchargatch lvideo, 3awd siftha.")
+        await wa.send_text(phone, "⚠️ Ma tchargatch, 3awd siftha.")
         return True
-    fname = agent.add_video(prod["id"], media[0])
+    kind = "videos" if t == "video" else "images"
+    if kind == "videos" and not key.startswith("tag:"):
+        fname = agent.add_video(key, media[0])
+    else:
+        fname = agent.add_media(key, media[0], kind)
     url = f"https://{os.getenv('RAILWAY_PUBLIC_DOMAIN', '')}/media/{fname}"
-    clients = agent.pop_pending(prod["id"])
+    clients = agent.pop_pending(key) if kind == "videos" and not key.startswith("tag:") else []
     for c in clients:
         await wa.send_video(c, url, caption="Hahia lvideo ❤️ 3jbatek ?")
         db.add_message(c, "assistant", "[Video dyal lmodèle tsiftat] Hahia lvideo ❤️ 3jbatek ?")
-    sent = f"\n📤 Tsiftat l {len(clients)} client" if clients else ""
-    await wa.send_text(phone, f"✅ Video tzadat l: {prod['name']}{sent}\nDaba l'agent ghadi ysiftha bo7do l ay client bghaha 🎥")
+    if cap or clients or pending_mode:  # njawbo ghir 3la lwla (machi 3la kol tswira dyal l'album)
+        n = agent.media_count(key)
+        sent = f"\n📤 Tsiftat l {len(clients)} client" if clients else ""
+        await wa.send_text(phone, f"✅ Tzadat l {'album' if key.startswith('tag:') else 'modèle'}: *{label}* "
+                                  f"({n['images']} tsawer, {n['videos']} videos){sent}\n"
+                                  f"Sift lba9i dyal tsawer daba bla caption (f 3 d9ay9) w ghadi ytzadou m3ah 📸")
     return True
 
 
@@ -314,7 +344,7 @@ async def handle_message(msg: dict, profile_name: str | None):
         print(f"mode test: ma jawbtch ...{phone[-4:]} (test numbers: {[n[-4:] for n in TEST_NUMBERS]})")
         return  # mode test: l'agent ma kayjawebch lclients l7a9i9iyin (l'équipe katjawb men tilifon)
     print(f"msg men ...{phone[-4:]} type={msg.get('type')}")
-    if await save_team_video(msg, phone) or await save_team_pub(msg, phone) or await team_bot_cmd(msg, phone):
+    if await save_team_media(msg, phone) or await save_team_pub(msg, phone) or await team_bot_cmd(msg, phone):
         return
     client = db.get_client(phone)
     if profile_name and not client.get("name"):
