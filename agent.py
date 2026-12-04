@@ -730,10 +730,13 @@ async def run_tool(phone: str, name: str, args: dict):
                                          f"{args['city']} - {args['address']} | {items} | Total: {args.get('total', '')}")
         return f"Commande #{oid} tsjlat."
     if name == "handoff_to_human":
-        db.update_client(phone, human_until=time.time() + float(os.getenv("HUMAN_PAUSE_HOURS", "6")) * 3600)
+        # Ma nskto-ch l'agent: kan3lmo l'équipe bark. L'agent kaysket ghir ila l'équipe ktbat l lclient men tilifon.
         if OWNER:
-            await wa.notify_owner(OWNER, f"🙋 Client +{phone} y7taj l'équipe: {args['reason']}")
-        return "Tdewwzat l l'équipe. Goul l client b drija bli chi wa7ed men l'équipe ghadi yjawbo daba."
+            await wa.notify_owner(OWNER, f"🙋 Client +{phone} y7taj l'équipe: {args['reason']}\n"
+                                         f"(L'agent ba9i m3ah — ila jawbtih nta, kaysket bo7do)")
+        db.add_message(phone, "assistant", f"[L'équipe tnotifyat: {args['reason']}]")
+        return ("L'équipe tnotifyat. Goul l lclient b drija bli ghadi tchouf m3a l'équipe, w KEMMEL m3ah 3adi "
+                "f ay 7aja okhra (ma tsketch).")
     return "Tool ma ma3roufch."
 
 

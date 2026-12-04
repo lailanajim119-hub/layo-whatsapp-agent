@@ -603,7 +603,7 @@ async def handle_message(msg: dict, profile_name: str | None):
 
     # Mol lma7al khda lmo7adata → l'agent kaysket (ghir kaysjjel)
     if db.is_human_mode(phone):
-        print(f"...{phone[-4:]}: l'équipe khdat lmo7adata → l'agent sakt")
+        print(f"...{phone[-4:]}: l'agent m7bous m3a had lclient (l'équipe jawbat men tilifon) — #bot bach yrje3")
         db.add_message(phone, "user", text)
         return
 
