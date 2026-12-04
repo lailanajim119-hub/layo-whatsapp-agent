@@ -512,6 +512,19 @@ def remember_client_media(wamid: str, kind: str, media_id: str) -> None:
     CLIENT_MEDIA[wamid] = {"type": kind, "media_id": media_id}
 
 
+def forget_client(phone: str) -> None:
+    """Reset: nms7o ga3 dakchi li 3a9el 3lih l'agent 3la had lclient."""
+    for path in (SHOWN, CLIENT_ALBUM):
+        try:
+            d = json.load(open(path))
+            if d.pop(phone, None) is not None:
+                json.dump(d, open(path, "w"))
+        except Exception:
+            pass
+    POST_IMAGES.pop(phone, None)
+    REPLY_CTX.pop(phone, None)
+
+
 def client_media(wamid: str | None) -> dict | None:
     return CLIENT_MEDIA.get(wamid) if wamid else None
 

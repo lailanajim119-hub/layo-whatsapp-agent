@@ -210,6 +210,17 @@ async def team_bot_cmd(msg: dict, phone: str) -> bool:
     if phone != OWNER or msg.get("type") != "text":
         return False
     body = msg["text"]["body"].strip()
+    if body.lower().startswith("#reset"):  # #reset 06XXXXXXXX → nms7o lmo7adata dyal dak lclient (test)
+        digits = re.sub(r"\D", "", body)
+        if len(digits) < 9:
+            await wa.send_text(phone, "⚠️ Kteb: #reset 06XXXXXXXX")
+            return True
+        targets = [p for p in db.all_clients() if p.endswith(digits[-9:])] or ["212" + digits[-9:]]
+        for t in targets:
+            n = db.reset_client(t)
+            agent.forget_client(t)
+        await wa.send_text(phone, f"🧹 Tms7at lmo7adata dyal +{targets[0]} ({n} messages). L'agent ghadi ybda m3ah men zero.")
+        return True
     if not body.lower().startswith("#bot"):
         return False
     digits = re.sub(r"\D", "", body)

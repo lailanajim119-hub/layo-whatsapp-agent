@@ -181,3 +181,11 @@ def archive_stats() -> dict:
     with conn() as c:
         r = c.execute("SELECT COUNT(DISTINCT phone) AS convs, COUNT(*) AS msgs FROM archive").fetchone()
     return dict(r)
+
+
+def reset_client(phone: str) -> int:
+    """Kanms7o lmo7adata dyal had lclient (l'historique + ma3loumat) — bach nbdaw men zero f test."""
+    with conn() as c:
+        n = c.execute("DELETE FROM messages WHERE phone=?", (phone,)).rowcount
+        c.execute("DELETE FROM clients WHERE phone=?", (phone,))
+    return n
