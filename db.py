@@ -144,3 +144,14 @@ def list_orders(source: str = "whatsapp", limit: int = 200) -> list[dict]:
 def set_order_status(oid: int, status: str) -> None:
     with conn() as c:
         c.execute("UPDATE orders SET status=? WHERE id=?", (status, oid))
+
+
+def paused_clients() -> list[str]:
+    with conn() as c:
+        rows = c.execute("SELECT phone FROM clients WHERE human_mode=1 OR human_until>?", (time.time(),)).fetchall()
+    return [r["phone"] for r in rows]
+
+
+def all_clients() -> list[str]:
+    with conn() as c:
+        return [r["phone"] for r in c.execute("SELECT phone FROM clients").fetchall()]

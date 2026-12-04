@@ -8,6 +8,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import time
 from collections import defaultdict
 
@@ -80,6 +81,32 @@ async def save_team_video(msg: dict, phone: str) -> bool:
         db.add_message(c, "assistant", "[Video dyal lmodèle tsiftat] Hahia lvideo ❤️ 3jbatek ?")
     sent = f"\n📤 Tsiftat l {len(clients)} client" if clients else ""
     await wa.send_text(phone, f"✅ Video tzadat l: {prod['name']}{sent}\nDaba l'agent ghadi ysiftha bo7do l ay client bghaha 🎥")
+    return True
+
+
+async def team_bot_cmd(msg: dict, phone: str) -> bool:
+    """L'équipe (men numero perso) katsift: '#bot 06xxxxxxxx' → l'agent yrje3 ykhdem m3a dak lclient daba.
+    '#bot' bo7dha → kayrje3 m3a ga3 lclients li kan fihom l'équipe."""
+    if phone != OWNER or msg.get("type") != "text":
+        return False
+    body = msg["text"]["body"].strip()
+    if not body.lower().startswith("#bot"):
+        return False
+    digits = re.sub(r"\D", "", body)
+    paused = db.paused_clients()
+    if digits:
+        key = digits[-9:]  # 06xxxxxxxx / 2126xxxxxxxx / +212 6xx → akhir 9 ar9am
+        targets = [p for p in paused if p.endswith(key)]
+        if not targets and len(digits) >= 9:
+            targets = [p for p in db.all_clients() if p.endswith(key)]
+    else:
+        targets = paused
+    for t in targets:
+        db.update_client(t, human_mode=0, human_until=0)
+    if targets:
+        await wa.send_text(phone, "🤖 L'agent rje3 ykhdem m3a: " + ", ".join("+" + t for t in targets))
+    else:
+        await wa.send_text(phone, "⚠️ Ma l9it 7ta client m7bous b had numero.\nKteb: #bot 06XXXXXXXX (wla #bot bo7dha l ga3 lclients)")
     return True
 
 
@@ -287,7 +314,7 @@ async def handle_message(msg: dict, profile_name: str | None):
         print(f"mode test: ma jawbtch ...{phone[-4:]} (test numbers: {[n[-4:] for n in TEST_NUMBERS]})")
         return  # mode test: l'agent ma kayjawebch lclients l7a9i9iyin (l'équipe katjawb men tilifon)
     print(f"msg men ...{phone[-4:]} type={msg.get('type')}")
-    if await save_team_video(msg, phone) or await save_team_pub(msg, phone):
+    if await save_team_video(msg, phone) or await save_team_pub(msg, phone) or await team_bot_cmd(msg, phone):
         return
     client = db.get_client(phone)
     if profile_name and not client.get("name"):
