@@ -753,6 +753,25 @@ async def run_tool(phone: str, name: str, args: dict):
     return "Tool ma ma3roufch."
 
 
+TEAM_NOTES_FILE = os.path.join(os.path.dirname(os.getenv("DB_PATH", "/data/data.db")) or ".", "team_notes.json")
+
+
+def team_notes() -> list[dict]:
+    try:
+        return json.load(open(TEAM_NOTES_FILE))
+    except Exception:
+        return []
+
+
+def add_team_note(info: str) -> None:
+    """Kol ma3louma 3tatha l'équipe f jwab 3la chi client → kat7fad bach l'agent y3refha m3a ga3 lclients."""
+    info = (info or "").strip()
+    if len(info) < 8:
+        return
+    notes = [n for n in team_notes() if n.get("text") != info] + [{"text": info[:600], "date": time.strftime("%Y-%m-%d")}]
+    json.dump(notes[-40:], open(TEAM_NOTES_FILE, "w"), ensure_ascii=False)
+
+
 def build_system(phone: str) -> list[dict]:
     c = db.get_client(phone)
     ctx = []
@@ -774,6 +793,11 @@ def build_system(phone: str) -> list[dict]:
         ctx.append(f"Had lclient ja men pub: {c['ad_info']}")
     if c.get("product_id") and c["product_id"] in PRODUCTS:
         ctx.append("Lmontouj li mhtam bih: " + product_line(PRODUCTS[c["product_id"]]))
+    notes = team_notes()
+    if notes:
+        ctx.insert(0, "MA3LOUMAT LI 3TATEK L'ÉQUIPE (f jwab 3la clients 9bel — dima s7i7a w jdida, kat9eddem 3la ay 7aja khra; "
+                      "ila chi wa7da khassa b client wa7d (b7al stock dyal modèle mo3ayyan f nhar mo3ayyan) ma t3mmemhach):\n"
+                      + "\n".join(f"- ({n['date']}) {n['text']}" for n in notes))
     static = (SYSTEM_TEMPLATE
               .replace("{{STORE_NAME}}", CATALOG.get("store_name", ""))
               .replace("{{CATALOG}}", categories_summary())

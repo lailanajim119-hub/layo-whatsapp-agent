@@ -145,6 +145,8 @@ def _schedule_album_summary(phone: str, key: str, label: str, kind: str) -> None
 async def team_reply(msg: dict, phone: str) -> None:
     """L'équipe dart REPLY 3la notification → l'agent yjawb dak lclient b had lma3louma (wla ysift lih tswira/video)."""
     client = wa.notif_client((msg.get("context") or {}).get("id"))
+    if not client and not msg.get("context"):
+        client = wa.last_notif_client()  # jawb bla reply → akhir client li tnotifyat 3lih
     if not client:
         await wa.send_text(phone, "ℹ️ Bach njawb chi client, dir *reply* 3la notification dyalo.\n"
                                   "Commandes: #photo · #bot · #reset 06XXXXXXXX")
@@ -170,7 +172,8 @@ async def team_reply(msg: dict, phone: str) -> None:
     if t == "audio":
         m = await wa.download_media(msg["audio"]["id"])
         info = (await transcribe(*m) if m else None) or info
-    await wa.send_text(phone, f"✅ Wakha, ghadi njawb +{client}")
+    await wa.send_text(phone, f"✅ Wakha, ghadi njawb +{client} — w 7fdt had lma3louma l ga3 lclients jayin 🧠")
+    agent.add_team_note(info)
     note = (f"[Ma3louma men 3and l'équipe (lclient ma chafhach had lmessage): {info}]\n"
             f"Kemmel m3a lclient b had lma3louma, b tari9a tbi3iya (b7al nta li verifiti).")
     try:

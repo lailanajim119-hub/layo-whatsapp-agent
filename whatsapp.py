@@ -163,6 +163,13 @@ def notif_client(wamid: str | None) -> str | None:
     return (_notif_load().get(wamid) or {}).get("client") if wamid else None
 
 
+def last_notif_client(max_age: float = 3 * 3600) -> str | None:
+    """Akhir client tnotifyat 3lih l'équipe (ila l'équipe jawbat bla reply)."""
+    import time as _t
+    d = [v for v in _notif_load().values() if _t.time() - v.get("ts", 0) < max_age]
+    return max(d, key=lambda v: v["ts"])["client"] if d else None
+
+
 async def notify_owner(owner: str, text: str, client: str | None = None) -> dict:
     """Notification l mol lma7al. Ila ma kantch window ma7loula (24h), kanst3emlo template 'notification_equipe'."""
     import re as _re
