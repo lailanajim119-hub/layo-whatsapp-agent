@@ -900,6 +900,12 @@ async def reply(phone: str, user_text: str, images: list[tuple[bytes, str]] | No
         merged.append({"role": "user", "content": results})
 
     final_text = "\n".join(dict.fromkeys(pieces)).strip()
+    # Ghir dakchi li f <client>...</client> kaywsel l lclient (notes / tafkir dyal l'agent kayt7ayed)
+    tagged = re.findall(r"<client>(.*?)</client>", final_text, re.S)
+    if tagged:
+        final_text = "\n---\n".join(t.strip() for t in tagged if t.strip())
+    elif "<client>" in final_text:  # tag ma tsedch
+        final_text = final_text.split("<client>", 1)[1].strip()
     if os.getenv("AGENT_MODE", "test") != "live":  # f test: nchoufo f logs chno dar
         print(f"[TEST] client: {user_text[:200]!r} | tsawer: {len(images or [])} | jawab: {final_text[:300]!r}")
     if final_text:
