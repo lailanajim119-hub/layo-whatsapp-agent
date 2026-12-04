@@ -471,6 +471,7 @@ async def handle_message(msg: dict, profile_name: str | None):
             alb = links.pub_key(src)
             if alb in agent.media_lib():
                 db.update_client(phone, ad_info=info + f" | album={alb}")
+                agent.set_client_album(phone, alb)
             igp = await ig.post(src)
             if igp:
                 agent.remember_post(phone, igp.get("urls", []))
@@ -521,6 +522,7 @@ async def handle_message(msg: dict, profile_name: str | None):
             continue
         alb = links.pub_key(url)
         if alb in agent.media_lib():
+            agent.set_client_album(phone, alb)
             n = agent.media_count(alb)
             text += (f"\n[Had lpost/pub 3ndo album dyal l'équipe ({n['images']} tsawer, {n['videos']} videos): "
                      f"ila bgha ychouf lalwan/tsawer → send_album('{alb}')]")

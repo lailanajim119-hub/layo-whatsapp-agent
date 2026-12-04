@@ -447,6 +447,29 @@ TOOLS = [
 ]
 
 
+CLIENT_ALBUM = os.path.join(VIDEO_DIR, "client_album.json")
+
+
+def set_client_album(phone: str, key: str) -> None:
+    os.makedirs(VIDEO_DIR, exist_ok=True)
+    try:
+        d = json.load(open(CLIENT_ALBUM))
+    except Exception:
+        d = {}
+    d[phone] = {"key": key, "ts": time.time()}
+    json.dump(d, open(CLIENT_ALBUM, "w"))
+
+
+def client_album(phone: str) -> str | None:
+    """L'album dyal l'équipe li 3la 7sabo ja had lclient (post/pub li sift) — 48 sa3a."""
+    try:
+        e = json.load(open(CLIENT_ALBUM)).get(phone) or {}
+    except Exception:
+        return None
+    k = e.get("key")
+    return k if k and time.time() - e.get("ts", 0) < 48 * 3600 and k in media_lib() else None
+
+
 SHOWN = os.path.join(VIDEO_DIR, "shown.json")
 
 
@@ -524,6 +547,15 @@ async def run_tool(phone: str, name: str, args: dict):
             return "Had lmontouj ma kaynch f catalogue."
         p = PRODUCTS[ids[0]]
         sent = 0
+        alb = client_album(phone)
+        if alb and len(ids) == 1:  # lclient ja men post/pub 3ndo album dyalna → tsawer/videos DYALNA machi dyal site
+            if args["kind"] in ("images", "both"):
+                return await run_tool(phone, "send_album", {"album": alb})
+            if args["kind"] == "videos" and media_lib()[alb].get("videos"):
+                v = own_videos(alb)[0]
+                await wa.send_video(phone, v)
+                db.add_message(phone, "assistant", "[Tsifat video dyal lmodèle (album dyalna)]")
+                return "Tsifat lvideo dyalna. Goul ghir jumla 9sira."
         if args["kind"] in ("images", "both"):
             # Kol tsawer f tswira wa7da (grille) — machi wa7da wra lokhra
             if len(ids) > 1:
@@ -652,6 +684,11 @@ async def run_tool(phone: str, name: str, args: dict):
 def build_system(phone: str) -> list[dict]:
     c = db.get_client(phone)
     ctx = []
+    ca = client_album(phone)
+    if ca:
+        n = media_count(ca)
+        ctx.append(f"⚠️ Had lclient ja men post/pub li 3ndo ALBUM DYALNA '{ca}' ({n['images']} tsawer, {n['videos']} videos) "
+                   f"→ ay tsawer/couleurs/video dyal had lmodèle: send_album('{ca}') — machi tsawer dyal site.")
     al = albums()
     if al:
         ctx.append("ALBUMS JAHZIN (tsawer l7a9i9iyin dyal l'équipe → send_album): "
