@@ -142,6 +142,43 @@ def _schedule_album_summary(phone: str, key: str, label: str, kind: str) -> None
     _SUMMARY_TASK["t"] = asyncio.create_task(later())
 
 
+async def team_reply(msg: dict, phone: str) -> None:
+    """L'équipe dart REPLY 3la notification → l'agent yjawb dak lclient b had lma3louma (wla ysift lih tswira/video)."""
+    client = wa.notif_client((msg.get("context") or {}).get("id"))
+    if not client:
+        await wa.send_text(phone, "ℹ️ Bach njawb chi client, dir *reply* 3la notification dyalo.\n"
+                                  "Commandes: #photo · #bot · #reset 06XXXXXXXX")
+        return
+    t = msg.get("type")
+    if t in ("image", "video"):  # l'équipe sift tswira/video → nsifto l lclient direct
+        media = await wa.download_media(msg[t]["id"])
+        if not media:
+            await wa.send_text(phone, "⚠️ Ma tchargatch, 3awd siftha.")
+            return
+        kind = "videos" if t == "video" else "images"
+        fname = agent.add_media("tag:equipe", media[0], kind)
+        url = f"https://{os.getenv('RAILWAY_PUBLIC_DOMAIN', '')}/media/{fname}"
+        cap = (msg[t].get("caption") or "").strip()
+        if t == "video":
+            await wa.send_video(client, url, caption=cap)
+        else:
+            await wa.send_image(client, url, caption=cap)
+        db.add_message(client, "assistant", f"[Tsifat {'video' if t == 'video' else 'tswira'} l lclient]{' ' + cap if cap else ''}")
+        await wa.send_text(phone, f"✅ Tsiftat l +{client}")
+        return
+    info = message_to_text(msg)
+    if t == "audio":
+        m = await wa.download_media(msg["audio"]["id"])
+        info = (await transcribe(*m) if m else None) or info
+    await wa.send_text(phone, f"✅ Wakha, ghadi njawb +{client}")
+    note = (f"[Ma3louma men 3and l'équipe (lclient ma chafhach had lmessage): {info}]\n"
+            f"Kemmel m3a lclient b had lma3louma, b tari9a tbi3iya (b7al nta li verifiti).")
+    try:
+        await agent.reply(client, note)
+    except Exception as e:
+        await wa.send_text(phone, f"⚠️ Error: {e!r}"[:500])
+
+
 async def team_album_cmd(msg: dict, phone: str) -> bool:
     """L'équipe katsift text '#photo <lien post/site wla smiya>' → tsawer/videos li jayin men b3d kaytzadou l dak l'album."""
     if phone != OWNER or msg.get("type") != "text":
@@ -455,13 +492,16 @@ async def handle_message(msg: dict, profile_name: str | None):
         return  # message 9dim (sync dyal l'archive)
     if phone != OWNER:
         db.archive(phone, "client", message_to_text(msg), int(msg.get("timestamp") or 0), profile_name or "")
-    if AGENT_MODE != "live" and phone not in TEST_NUMBERS:
+    if AGENT_MODE != "live" and phone not in TEST_NUMBERS and phone != OWNER:
         print(f"mode test: ma jawbtch ...{phone[-4:]} (test numbers: {[n[-4:] for n in TEST_NUMBERS]})")
         return  # mode test: l'agent ma kayjawebch lclients l7a9i9iyin (l'équipe katjawb men tilifon)
     print(f"msg men ...{phone[-4:]} type={msg.get('type')}")
     if msg.get("type") == "unsupported":
         return  # "album" dyal WhatsApp kayji b7al message unsupported + tsawer bo7dhom → nkhdmo ghir b tsawer
     if await save_team_media(msg, phone) or await save_team_pub(msg, phone) or await team_album_cmd(msg, phone) or await team_bot_cmd(msg, phone):
+        return
+    if phone == OWNER:  # numero dyal l'équipe → 3omro ma ytjawb b7al client
+        await team_reply(msg, phone)
         return
     client = db.get_client(phone)
     if profile_name and not client.get("name"):

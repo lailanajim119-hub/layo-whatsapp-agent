@@ -675,7 +675,7 @@ async def run_tool(phone: str, name: str, args: dict):
             return "Tsifat lvideo. Kteb ghir jumla 9sira (mital 'Hahia ❤️')."
         if OWNER:
             await wa.notify_owner(OWNER, f"🎥 Client +{phone} bgha VIDEO dyal had lmodèle (tswira lteht) — sift lih video men tilifon")
-            await wa.send_image(OWNER, r["url"])
+            await wa.notify_image(OWNER, r["url"], phone)
         add_pending(src or "?", phone)
         db.add_message(phone, "assistant", "[Video ma kaynach — l'équipe tnotifyat b tswira]")
         return "Ma kaynach video f system — l'équipe tnotifyat b had tswira. Goul GHIR: 'Daba nsiftlek video ❤️'."
@@ -708,7 +708,7 @@ async def run_tool(phone: str, name: str, args: dict):
                 await wa.send_video(phone, v); sent_v += 1
         if args.get("with_video") and not sent_v and OWNER:
             await wa.notify_owner(OWNER, f"🎥 Client +{phone} bgha VIDEO dyal had lmodèle (tswira lteht) — sift lih video men tilifon")
-            await wa.send_image(OWNER, pick[0])
+            await wa.notify_image(OWNER, pick[0], phone)
         db.add_message(phone, "assistant", f"[3awd sift n°{args.get('numbers')}{' + video' if sent_v else ''}]")
         extra = "" if not args.get("with_video") or sent_v else " (ma kaynach video dyalha f system — l'équipe tnotifyat. Goul GHIR 'Daba nsiftlek video ❤️')"
         return f"Tsiftat n°{args.get('numbers')}{' + video' if sent_v else ''}.{extra} Kteb ghir jumla 9sira (mital M2 ila ma3tach taman)."

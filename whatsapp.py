@@ -133,12 +133,53 @@ async def mark_read(message_id: str) -> None:
     await _post({"status": "read", "message_id": message_id})
 
 
-async def notify_owner(owner: str, text: str) -> dict:
+NOTIF_FILE = os.path.join(os.path.dirname(os.getenv("DB_PATH", "/data/data.db")) or ".", "notif_map.json")
+
+
+def _notif_load() -> dict:
+    import json
+    try:
+        return json.load(open(NOTIF_FILE))
+    except Exception:
+        return {}
+
+
+def remember_notif(res: dict, client: str | None) -> None:
+    """wamid dyal notification → numero dyal lclient (bach ila l'équipe dart reply, n3erfo 3la ina client)."""
+    import json
+    import time as _t
+    try:
+        wamid = (res.get("messages") or [{}])[0].get("id")
+    except Exception:
+        wamid = None
+    if not (wamid and client):
+        return
+    d = {k: v for k, v in _notif_load().items() if _t.time() - v.get("ts", 0) < 7 * 86400}
+    d[wamid] = {"client": client, "ts": _t.time()}
+    json.dump(d, open(NOTIF_FILE, "w"))
+
+
+def notif_client(wamid: str | None) -> str | None:
+    return (_notif_load().get(wamid) or {}).get("client") if wamid else None
+
+
+async def notify_owner(owner: str, text: str, client: str | None = None) -> dict:
     """Notification l mol lma7al. Ila ma kantch window ma7loula (24h), kanst3emlo template 'notification_equipe'."""
+    import re as _re
+    if client is None:
+        m = _re.search(r"\+?(212\d{9})", text)
+        client = m.group(1) if m else None
     res = await send_text(owner, text)
     if "error" in res:
         res = await send_template(owner, os.getenv("WA_NOTIFY_TEMPLATE", "notification_equipe"),
                                   os.getenv("WA_ORDER_TEMPLATE_LANG", "fr"), [text[:900]])
+    remember_notif(res, client)
+    return res
+
+
+async def notify_image(owner: str, url: str, client: str) -> dict:
+    res = await send_image(owner, url)
+    remember_notif(res, client)
     return res
 
 
