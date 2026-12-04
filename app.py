@@ -421,6 +421,8 @@ async def handle_message(msg: dict, profile_name: str | None):
         print(f"mode test: ma jawbtch ...{phone[-4:]} (test numbers: {[n[-4:] for n in TEST_NUMBERS]})")
         return  # mode test: l'agent ma kayjawebch lclients l7a9i9iyin (l'équipe katjawb men tilifon)
     print(f"msg men ...{phone[-4:]} type={msg.get('type')}")
+    if msg.get("type") == "unsupported":
+        return  # "album" dyal WhatsApp kayji b7al message unsupported + tsawer bo7dhom → nkhdmo ghir b tsawer
     if await save_team_media(msg, phone) or await save_team_pub(msg, phone) or await team_album_cmd(msg, phone) or await team_bot_cmd(msg, phone):
         return
     client = db.get_client(phone)
