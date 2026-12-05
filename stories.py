@@ -53,6 +53,24 @@ def add(fname: str, kind: str) -> int:
     return len(q)
 
 
+def reserve(mid: str, kind: str) -> None:
+    """Kan7jzo blassa f lliste DIREKT mnin kaywsal lmessage (9bel telechargement) → tartib kaytb9a b7al f tilifon."""
+    q = queue()
+    q.append({"id": mid, "file": None, "kind": kind, "added": time.time()})
+    _save(QUEUE_FILE, q)
+
+
+def fill(mid: str, fname: str | None) -> None:
+    q = queue()
+    if fname:
+        for x in q:
+            if x.get("id") == mid:
+                x["file"] = fname
+    else:
+        q = [x for x in q if x.get("id") != mid]
+    _save(QUEUE_FILE, q)
+
+
 def clear_queue() -> int:
     n = len(queue())
     _save(QUEUE_FILE, [])
@@ -110,7 +128,7 @@ def _today_state() -> dict:
             t = s.timestamp() + span * (k + random.uniform(0.1, 0.9)) / w["n"]
             slots.append({"t": t, "w": i, "done": False})
     slots = sorted(slots, key=lambda x: x["t"])
-    pool = [x["file"] for x in queue()]
+    pool = [x["file"] for x in queue() if x.get("file")]
     if pool:  # dawarân: kol nhar kanzi7o b 3adad dyal lwindow lowla → sbe7 ⇄ 3chiya
         k = int(now.timestamp() // 86400)
         shift = (k * (plan()[0]["n"] if plan() else 0)) % len(pool)
@@ -177,7 +195,7 @@ async def loop(notify):
                 now = time.time()
                 due = next((x for x in st["slots"] if not x["done"] and x["t"] <= now), None)
                 if due:
-                    pool = {x["file"]: x for x in queue()}
+                    pool = {x["file"]: x for x in queue() if x.get("file")}
                     item = pool.get(due.get("file") or "")
                     if not pool and not st.get("empty_warned"):
                         st["empty_warned"] = True

@@ -95,13 +95,15 @@ async def team_story(msg: dict, phone: str) -> bool:
         _LAST_TEAM.clear()
     elif cap or time.time() - _STORY["ts"] > 1800 or _LAST_TEAM.get("ts", 0) > _STORY["ts"]:
         return False
+    kind = "videos" if t == "video" else "images"
+    mid = msg.get("id") or str(time.time())
+    stories.reserve(mid, kind)  # blassa f tartib 9bel ay await
     media = await wa.download_media(msg[t]["id"])
     if not media:
-        await wa.send_text(phone, "⚠️ Ma tchargatch, 3awd siftha.")
+        stories.fill(mid, None)
+        await wa.send_text(phone, "⚠️ Wa7da ma tchargatch, 3awd siftha.")
         return True
-    kind = "videos" if t == "video" else "images"
-    fname = agent.add_media("tag:stories", media[0], kind)
-    stories.add(fname, kind)
+    stories.fill(mid, agent.add_media("tag:stories", media[0], kind))
     _STORY["ts"] = time.time()
     _STORY["n"] += 1
 
