@@ -108,6 +108,16 @@ def plan() -> list[dict]:
     return _load(PLAN_FILE, {}).get("windows", [])
 
 
+def rotation() -> bool:
+    return _load(PLAN_FILE, {}).get("rotate", True)
+
+
+def set_rotation(on: bool) -> None:
+    p = _load(PLAN_FILE, {})
+    p["rotate"] = on
+    _save(PLAN_FILE, p)
+
+
 def set_plan(text: str) -> list[dict] | None:
     """'15-16=20 19:30-20=30' → windows. 'off' → khawi."""
     text = text.strip().lower()
@@ -159,7 +169,7 @@ def _today_state() -> dict:
     pool = [x["file"] for x in queue() if x.get("file")]
     if pool:  # dawarân: kol nhar kanzi7o b 3adad dyal lwindow lowla → sbe7 ⇄ 3chiya
         k = int(now.timestamp() // 86400)
-        shift = (k * (plan()[0]["n"] if plan() else 0)) % len(pool)
+        shift = (k * (plan()[0]["n"] if plan() else 0)) % len(pool) if rotation() else 0
         order = pool[shift:] + pool[:shift]
         for j, x in enumerate(slots):
             x["file"] = order[j] if j < len(order) else None  # ma n3awdouch nafs story f nafs nhar
@@ -175,7 +185,7 @@ def status() -> str:
     posted = sum(st.get("posted", {}).values())
     q = queue()
     nv = sum(1 for x in q if x["kind"] == "videos")
-    return (f"📸 *Stories* (kayt3awdo kol nhar)\n• Plan: {plan_text()}\n• F lliste: {len(q)}/{MAX} ({len(q) - nv} tsawer, {nv} videos)\n"
+    return (f"📸 *Stories* (kayt3awdo kol nhar · dawarân: {'ON' if rotation() else 'OFF'})\n• Plan: {plan_text()}\n• F lliste: {len(q)}/{MAX} ({len(q) - nv} tsawer, {nv} videos)\n"
             f"• Lyoum: tlaw7o {posted}, ba9yin {left} f lplan")
 
 
@@ -273,8 +283,9 @@ async def loop(notify):
                     if ws and all(x["done"] for x in ws) and i not in st.get("summ", []):
                         st.setdefault("summ", []).append(i)
                         _save(STATE_FILE, st)
-                        await notify(f"✅ *Stories {w['start']}→{w['end']}:* tlaw7o {st['posted'].get(str(i), 0)}/{w['n']}. "
-                                     f"(Stories f lliste: {len(queue())} — ghedda nafshom b tartib akhor)")
+                        await notify(f"✅ *Stories {w['start']}→{w['end']}:* tlaw7o {st['posted'].get(str(i), 0)}/{w['n']}. " +
+                                     (f"(Stories f lliste: {len(queue())} — ghedda nafs tartib dyalek, walakin kol w9t kaybda men blassa jdida)"
+                                      if rotation() else f"(Stories f lliste: {len(queue())} — ghedda nafs tartib w nafs lw9at)"))
         except Exception as e:
             print("stories loop error:", repr(e)[:300])
         await asyncio.sleep(20)

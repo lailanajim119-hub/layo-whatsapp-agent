@@ -75,6 +75,12 @@ async def team_story(msg: dict, phone: str) -> bool:
             else:
                 await wa.send_text(phone, f"✅ Plan dyal stories: {stories.plan_text(wins)}\n" + stories.status())
             return True
+        if low.startswith("#rotation"):
+            on = "off" not in low
+            stories.set_rotation(on)
+            await wa.send_text(phone, "🔄 Dawarân ON: kol nhar nafs tartib, walakin li tlaw7o sbe7 kaymchiw l3chiya ghedda." if on else
+                                      "📌 Dawarân OFF: kol nhar NAFS tartib f NAFS lw9at (story 1 dima f lbdya dyal sbe7). Kaybda men ghedda.")
+            return True
         if low.startswith("#stories"):
             link = (f"\n🔗 Tartib / mse7: https://{os.getenv('RAILWAY_PUBLIC_DOMAIN', '')}/stories?key={os.getenv('ADMIN_KEY', '')}"
                     if os.getenv("ADMIN_KEY") else "")
@@ -930,14 +936,17 @@ def order_action(msg: dict, text: str) -> str | None:
         rid = (msg["interactive"].get("button_reply") or {}).get("id")
         if rid in ("confirm", "cancel", "help"):
             return rid
+    # GHIR bouttonat (machi ktaba 7orra: "ma bghitch nconfirmi" ma khassahach tconfirmi commande)
+    if msg.get("type") not in ("button", "interactive"):
+        return None
     t = text.strip().lower()
-    if msg.get("type") in ("button", "interactive", "text") and len(t) < 40:
-        if "confirm" in t or "تأكيد" in t or "أؤكد" in t:
-            return "confirm"
-        if "annul" in t or "إلغاء" in t:
-            return "cancel"
-        if msg.get("type") != "text" and ("aide" in t or "مساعدة" in t or "modifier" in t):
-            return "help"
+    print(f"boutton commande: {t!r}")
+    if "aide" in t or "مساعدة" in t or "modifier" in t or "help" in t:
+        return "help"  # 9bel confirm: "Aide pour confirmer" = aide
+    if "annul" in t or "إلغاء" in t:
+        return "cancel"
+    if "confirm" in t or "تأكيد" in t or "أؤكد" in t:
+        return "confirm"
     return None
 
 
