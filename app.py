@@ -84,7 +84,7 @@ async def team_story(msg: dict, phone: str) -> bool:
                 return True
             _STORY.update(ts=time.time(), n=0)
             _LAST_TEAM.clear()
-            await wa.send_text(phone, "📸 Mode stories: sift tsawer/videos daba (10 d9ay9) — kolchi ghaydkhol l queue dyal stories.")
+            await wa.send_text(phone, "📸 Mode stories: sift tsawer/videos daba (30 d9 — w kol tswira katzid 30 d9 khrin) — kolchi ghaydkhol l queue dyal stories.")
             return True
         return False
     if t not in ("image", "video"):
@@ -93,7 +93,7 @@ async def team_story(msg: dict, phone: str) -> bool:
     if cap.startswith("#story"):
         _STORY.update(ts=time.time(), n=0)
         _LAST_TEAM.clear()
-    elif cap or time.time() - _STORY["ts"] > 600 or _LAST_TEAM.get("ts", 0) > _STORY["ts"]:
+    elif cap or time.time() - _STORY["ts"] > 1800 or _LAST_TEAM.get("ts", 0) > _STORY["ts"]:
         return False
     media = await wa.download_media(msg[t]["id"])
     if not media:
@@ -560,8 +560,8 @@ TEST_NUMBERS = {n.strip() for n in os.getenv("TEST_NUMBERS", "").split(",") if n
 
 async def handle_message(msg: dict, profile_name: str | None):
     phone = msg["from"]
-    if time.time() - int(msg.get("timestamp") or time.time()) > 600:
-        return  # message 9dim (sync dyal l'archive)
+    if time.time() - int(msg.get("timestamp") or time.time()) > (7200 if phone == OWNER else 600):
+        return  # message 9dim (sync dyal l'archive) — l'équipe: 2h (albums kbar kaytle3o b chwiya)
     if phone != OWNER:
         db.archive(phone, "client", message_to_text(msg), int(msg.get("timestamp") or 0), profile_name or "")
     if AGENT_MODE != "live" and phone not in TEST_NUMBERS and phone != OWNER:
