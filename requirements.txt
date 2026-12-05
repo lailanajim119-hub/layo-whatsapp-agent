@@ -5,3 +5,4 @@ anthropic>=0.40
 python-dotenv>=1.0
 imageio-ffmpeg>=0.5
 pillow>=10
+tzdata

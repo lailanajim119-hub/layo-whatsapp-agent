@@ -26,6 +26,7 @@ import links  # noqa: E402
 import woo  # noqa: E402
 import ig  # noqa: E402
 import wa_catalog  # noqa: E402
+import stories  # noqa: E402
 
 app = FastAPI(title="Layo WhatsApp Agent")
 import logging  # noqa: E402
@@ -51,6 +52,68 @@ DEBOUNCE_SECONDS = 2
 
 _LAST_TEAM: dict = {}  # akhir album/modèle li l'équipe kat3mmer (bach tsawer bla caption ytzadou m3ah)
 TEAM_TAGS = ("#photos", "#photo", "#video", "#album", "#media")
+
+
+_STORY = {"ts": 0.0, "n": 0, "task": None}
+
+
+async def team_story(msg: dict, phone: str) -> bool:
+    """#story (caption wla text) → tsawer/videos l queue dyal stories. #plan … / #stories / #story clear."""
+    if phone != OWNER:
+        return False
+    t = msg.get("type")
+    if t == "text":
+        body = msg["text"]["body"].strip()
+        low = body.lower()
+        if low.startswith("#plan"):
+            wins = stories.set_plan(body[5:])
+            if wins is None:
+                await wa.send_text(phone, "ℹ️ Ktb b7al hakka: *#plan 15-16=20 19-20=30*\n(20 story bin 15h-16h, 30 bin 19h-20h) — *#plan off* bach t7bes")
+            else:
+                tot = sum(w["n"] for w in wins)
+                warn = (f"\n⚠️ Total {tot} > 100: Instagram ma kaykhllich ktar men 100 f 24h b l'automatique — "
+                        f"li fat 100 ghaytbloka. Lba9i lo7o manuel.") if tot > 100 else ""
+                await wa.send_text(phone, f"✅ Plan dyal stories: {stories.plan_text(wins)}\n" + stories.status() + warn)
+            return True
+        if low.startswith("#stories"):
+            await wa.send_text(phone, stories.status())
+            return True
+        if low.startswith("#story"):
+            if "clear" in low or "vider" in low:
+                await wa.send_text(phone, f"🗑️ Tmse7o {stories.clear_queue()} stories men lliste.")
+                return True
+            _STORY.update(ts=time.time(), n=0)
+            _LAST_TEAM.clear()
+            await wa.send_text(phone, "📸 Mode stories: sift tsawer/videos daba (10 d9ay9) — kolchi ghaydkhol l queue dyal stories.")
+            return True
+        return False
+    if t not in ("image", "video"):
+        return False
+    cap = (msg[t].get("caption") or "").strip().lower()
+    if cap.startswith("#story"):
+        _STORY.update(ts=time.time(), n=0)
+        _LAST_TEAM.clear()
+    elif cap or time.time() - _STORY["ts"] > 600 or _LAST_TEAM.get("ts", 0) > _STORY["ts"]:
+        return False
+    media = await wa.download_media(msg[t]["id"])
+    if not media:
+        await wa.send_text(phone, "⚠️ Ma tchargatch, 3awd siftha.")
+        return True
+    kind = "videos" if t == "video" else "images"
+    fname = agent.add_media("tag:stories", media[0], kind)
+    stories.add(fname, kind)
+    _STORY["ts"] = time.time()
+    _STORY["n"] += 1
+
+    async def later():
+        await asyncio.sleep(20)
+        await wa.send_text(phone, f"✅ Zdt {_STORY['n']} l stories — f lliste daba: {len(stories.queue())} (kayt3awdo kol nhar, bdaw men ghedda)\n"
+                                  f"Plan: {stories.plan_text()}")
+        _STORY["n"] = 0
+    if _STORY.get("task"):
+        _STORY["task"].cancel()
+    _STORY["task"] = asyncio.create_task(later())
+    return True
 
 
 async def save_team_media(msg: dict, phone: str) -> bool:
@@ -356,6 +419,7 @@ async def _followup_loop():
 async def _startup():
     asyncio.create_task(_catalog_loop())
     asyncio.create_task(_followup_loop())
+    asyncio.create_task(stories.loop(lambda t: wa.notify_owner(OWNER, t)))
     db.reset_human_pauses()  # mnin kaybda serveur, l'agent kayrje3 ykhdem m3a ga3 lclients
     # Kanrbtou webhook dyal 360dialog automatiquement (Railway kay3ti RAILWAY_PUBLIC_DOMAIN)
     domain = os.getenv("RAILWAY_PUBLIC_DOMAIN")
@@ -501,7 +565,7 @@ async def handle_message(msg: dict, profile_name: str | None):
     print(f"msg men ...{phone[-4:]} type={msg.get('type')}")
     if msg.get("type") == "unsupported":
         return  # "album" dyal WhatsApp kayji b7al message unsupported + tsawer bo7dhom → nkhdmo ghir b tsawer
-    if await save_team_media(msg, phone) or await save_team_pub(msg, phone) or await team_album_cmd(msg, phone) or await team_bot_cmd(msg, phone):
+    if await team_story(msg, phone) or await save_team_media(msg, phone) or await save_team_pub(msg, phone) or await team_album_cmd(msg, phone) or await team_bot_cmd(msg, phone):
         return
     if phone == OWNER:  # numero dyal l'équipe → 3omro ma ytjawb b7al client
         await team_reply(msg, phone)
