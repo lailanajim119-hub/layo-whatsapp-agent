@@ -101,6 +101,8 @@ def _today_state() -> dict:
         h2, m2 = map(int, w["end"].split(":"))
         s = now.replace(hour=h1, minute=m1, second=0, microsecond=0)
         e = now.replace(hour=h2, minute=m2, second=0, microsecond=0)
+        if e <= s:  # "20-00" → 7tta l nos lil (23:59)
+            e = now.replace(hour=23, minute=59, second=0, microsecond=0)
         if e <= s:
             continue
         span = (e - s).total_seconds()
