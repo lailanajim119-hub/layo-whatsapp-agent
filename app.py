@@ -67,16 +67,18 @@ async def team_story(msg: dict, phone: str) -> bool:
         low = body.lower()
         if low.startswith("#plan"):
             wins = stories.set_plan(body[5:])
+            if wins and wins[0].get("too_many"):
+                await wa.send_text(phone, f"⛔ Total {wins[0]['too_many']} — lmaximum {stories.MAX} f nhar (limite dyal Instagram). N9ess chwiya w 3awd.")
+                return True
             if wins is None:
                 await wa.send_text(phone, "ℹ️ Ktb b7al hakka: *#plan 15-16=20 19-20=30*\n(20 story bin 15h-16h, 30 bin 19h-20h) — *#plan off* bach t7bes")
             else:
-                tot = sum(w["n"] for w in wins)
-                warn = (f"\n⚠️ Total {tot} > 100: Instagram ma kaykhllich ktar men 100 f 24h b l'automatique — "
-                        f"li fat 100 ghaytbloka. Lba9i lo7o manuel.") if tot > 100 else ""
-                await wa.send_text(phone, f"✅ Plan dyal stories: {stories.plan_text(wins)}\n" + stories.status() + warn)
+                await wa.send_text(phone, f"✅ Plan dyal stories: {stories.plan_text(wins)}\n" + stories.status())
             return True
         if low.startswith("#stories"):
-            await wa.send_text(phone, stories.status())
+            link = (f"\n🔗 Tartib / mse7: https://{os.getenv('RAILWAY_PUBLIC_DOMAIN', '')}/stories?key={os.getenv('ADMIN_KEY', '')}"
+                    if os.getenv("ADMIN_KEY") else "")
+            await wa.send_text(phone, stories.status() + link)
             return True
         if low.startswith("#story"):
             if "clear" in low or "vider" in low:
@@ -97,7 +99,13 @@ async def team_story(msg: dict, phone: str) -> bool:
         return False
     kind = "videos" if t == "video" else "images"
     mid = msg.get("id") or str(time.time())
-    stories.reserve(mid, kind)  # blassa f tartib 9bel ay await
+    if not stories.reserve(mid, kind):  # blassa f tartib 9bel ay await
+        if not _STORY.get("full_warned"):
+            _STORY["full_warned"] = True
+            await wa.send_text(phone, f"⛔ Lliste 3amra ({stories.MAX}/{stories.MAX}) — limite dyal Instagram. "
+                                      f"Li zayed ma tzadch. Mse7 chi wa7din men la page (#stories) bach tzid.")
+        return True
+    _STORY["full_warned"] = False
     media = await wa.download_media(msg[t]["id"])
     if not media:
         stories.fill(mid, None)
@@ -108,7 +116,7 @@ async def team_story(msg: dict, phone: str) -> bool:
     _STORY["n"] += 1
 
     async def later():
-        await asyncio.sleep(20)
+        await asyncio.sleep(120)  # albums kbar kaytle3o b chwiya → nsbro 2 d9 mor akhir wa7da
         await wa.send_text(phone, f"✅ Zdt {_STORY['n']} l stories — f lliste daba: {len(stories.queue())} (kayt3awdo kol nhar, bdaw men ghedda)\n"
                                   f"Plan: {stories.plan_text()}")
         _STORY["n"] = 0
@@ -198,7 +206,7 @@ def _schedule_album_summary(phone: str, key: str, label: str, kind: str) -> None
     _SUMMARY_TASK[kind] = _SUMMARY_TASK.get(kind, 0) + 1
 
     async def later():
-        await asyncio.sleep(20)
+        await asyncio.sleep(120)  # albums kbar kaytle3o b chwiya → nsbro 2 d9 mor akhir wa7da
         n = agent.media_count(key)
         ai, av = _SUMMARY_TASK.get("images", 0), _SUMMARY_TASK.get("videos", 0)
         _SUMMARY_TASK.clear()
@@ -950,3 +958,65 @@ async def handle_woo_order(order: dict):
     db.add_message(phone, "assistant",
                    f"[Template tsift: chokran 3la commande #{order.get('id')} - {items} - {total} - "
                    f"{billing.get('city','')}, {billing.get('address_1','')}. Khass lclient y2ked.]")
+
+
+# ------------------------------------------------- Page dyal stories (tartib / mse7)
+@app.get("/stories")
+async def stories_page(key: str = ""):
+    from fastapi.responses import HTMLResponse
+    import html as h
+    if not _key_ok(key):
+        return Response(status_code=401)
+    tm = stories.today_map()
+    items = []
+    for i, x in enumerate([x for x in stories.queue() if x.get("file")], 1):
+        f = h.escape(x["file"])
+        media = (f'<video src="/media/{f}#t=0.5" preload="metadata" muted playsinline></video><span class="v">▶</span>'
+                 if x["kind"] == "videos" else f'<img src="/media/{f}" loading="lazy">')
+        lab, done = tm.get(x["file"], ("", False))
+        items.append(f'<li data-f="{f}"><span class="n">{i}</span>{media}'
+                     f'<span class="w">{"✅ " if done else ""}{h.escape(lab) or "—"}</span>'
+                     f'<button class="x" onclick="del(this)">✕</button></li>')
+    return HTMLResponse(f"""<!DOCTYPE html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Stories Layo</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Sortable/1.15.2/Sortable.min.js"></script>
+<style>
+body{{font-family:-apple-system,system-ui,sans-serif;margin:0;background:#111;color:#eee}}
+header{{position:sticky;top:0;background:#111;padding:12px;z-index:5;border-bottom:1px solid #333}}
+h1{{font-size:18px;margin:0 0 4px}} p{{margin:0;font-size:13px;color:#aaa}}
+ul{{list-style:none;padding:8px;margin:0;display:grid;grid-template-columns:repeat(3,1fr);gap:8px}}
+li{{position:relative;aspect-ratio:9/16;border-radius:10px;overflow:hidden;background:#222;touch-action:none}}
+li img,li video{{width:100%;height:100%;object-fit:cover;pointer-events:none}}
+.n{{position:absolute;top:4px;left:4px;background:#000c;border-radius:8px;padding:1px 7px;font-weight:700}}
+.v{{position:absolute;top:4px;right:34px;background:#000c;border-radius:8px;padding:1px 6px}}
+.w{{position:absolute;bottom:0;left:0;right:0;background:#000b;font-size:11px;padding:3px;text-align:center}}
+.x{{position:absolute;top:2px;right:2px;border:0;background:#c33;color:#fff;border-radius:50%;width:26px;height:26px}}
+.ghost{{opacity:.3}}
+#save{{position:fixed;bottom:16px;left:16px;right:16px;padding:14px;border:0;border-radius:12px;background:#25d366;
+color:#000;font-size:17px;font-weight:700;display:none}}
+</style></head><body>
+<header><h1>📸 Stories: {len(items)}/{stories.MAX}</h1>
+<p>Plan: {h.escape(stories.plan_text())}</p>
+<p>Jerr w 7tt bach tbeddel tartib · ✕ bach tmse7 · tartib jdid kaybda men ghedda</p></header>
+<ul id="l">{''.join(items)}</ul>
+<button id="save" onclick="save()">💾 Sauvegarder</button>
+<script>
+const l=document.getElementById('l'),sb=document.getElementById('save');
+function nums(){{[...l.children].forEach((e,i)=>e.querySelector('.n').textContent=i+1);sb.style.display='block'}}
+new Sortable(l,{{animation:150,delay:150,delayOnTouchOnly:true,ghostClass:'ghost',onEnd:nums}});
+function del(b){{if(confirm('Tmse7 had story?')){{b.parentElement.remove();nums()}}}}
+async function save(){{
+ sb.textContent='...';
+ const files=[...l.children].map(e=>e.dataset.f);
+ const r=await fetch('/stories/order?key={h.escape(key)}',{{method:'POST',headers:{{'Content-Type':'application/json'}},body:JSON.stringify(files)}});
+ sb.textContent=r.ok?'✅ Tsjjel':'⚠️ Error';setTimeout(()=>{{sb.style.display='none';sb.textContent='💾 Sauvegarder'}},1500)}}
+</script></body></html>""")
+
+
+@app.post("/stories/order")
+async def stories_order(request: Request, key: str = ""):
+    if not _key_ok(key):
+        return Response(status_code=401)
+    files = await request.json()
+    return {"ok": True, "n": stories.set_order([str(f) for f in files])}

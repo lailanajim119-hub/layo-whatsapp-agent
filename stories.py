@@ -20,6 +20,8 @@ DATA = os.path.dirname(os.getenv("DB_PATH", "/data/data.db")) or "."
 QUEUE_FILE = os.path.join(DATA, "stories_queue.json")
 PLAN_FILE = os.path.join(DATA, "stories_plan.json")
 STATE_FILE = os.path.join(DATA, "stories_state.json")
+LOG_FILE = os.path.join(DATA, "stories_log.json")
+MAX = 100  # Instagram: max 100 publication b l'API f 24h
 
 try:
     from zoneinfo import ZoneInfo
@@ -53,11 +55,14 @@ def add(fname: str, kind: str) -> int:
     return len(q)
 
 
-def reserve(mid: str, kind: str) -> None:
+def reserve(mid: str, kind: str) -> bool:
     """Kan7jzo blassa f lliste DIREKT mnin kaywsal lmessage (9bel telechargement) → tartib kaytb9a b7al f tilifon."""
     q = queue()
+    if len(q) >= MAX:
+        return False
     q.append({"id": mid, "file": None, "kind": kind, "added": time.time()})
     _save(QUEUE_FILE, q)
+    return True
 
 
 def fill(mid: str, fname: str | None) -> None:
@@ -69,6 +74,27 @@ def fill(mid: str, fname: str | None) -> None:
     else:
         q = [x for x in q if x.get("id") != mid]
     _save(QUEUE_FILE, q)
+
+
+def set_order(files: list[str]) -> int:
+    """Tartib jdid men la page (files b tartib). Li ma kaynch f lliste kaytmse7."""
+    by = {x["file"]: x for x in queue() if x.get("file")}
+    pending = [x for x in queue() if not x.get("file")]
+    q = [by[f] for f in files if f in by] + pending
+    _save(QUEUE_FILE, q)
+    return len(q)
+
+
+def today_map() -> dict:
+    """file → label dyal lwe9t li ghatlaw7 fih lyoum."""
+    st = _today_state()
+    wins = plan()
+    out = {}
+    for x in st.get("slots", []):
+        if x.get("file") and x["w"] < len(wins):
+            w = wins[x["w"]]
+            out[x["file"]] = (f"{w['start']}→{w['end']}", x["done"])
+    return out
 
 
 def clear_queue() -> int:
@@ -96,6 +122,8 @@ def set_plan(text: str) -> list[dict] | None:
         wins.append({"start": fix(a), "end": fix(b), "n": int(n)})
     if not wins:
         return None
+    if sum(w["n"] for w in wins) > MAX:
+        return [{"too_many": sum(w["n"] for w in wins)}]
     _save(PLAN_FILE, {"windows": wins})
     _save(STATE_FILE, {})  # n3awdo njbdo lw9at dyal lyoum
     return wins
@@ -147,7 +175,7 @@ def status() -> str:
     posted = sum(st.get("posted", {}).values())
     q = queue()
     nv = sum(1 for x in q if x["kind"] == "videos")
-    return (f"📸 *Stories* (kayt3awdo kol nhar)\n• Plan: {plan_text()}\n• F lliste: {len(q)} ({len(q) - nv} tsawer, {nv} videos)\n"
+    return (f"📸 *Stories* (kayt3awdo kol nhar)\n• Plan: {plan_text()}\n• F lliste: {len(q)}/{MAX} ({len(q) - nv} tsawer, {nv} videos)\n"
             f"• Lyoum: tlaw7o {posted}, ba9yin {left} f lplan")
 
 
@@ -156,8 +184,18 @@ def _url(fname: str) -> str:
     return f"https://{os.getenv('RAILWAY_PUBLIC_DOMAIN', '')}/media/{fname}"
 
 
+def posted_24h() -> int:
+    return len([t for t in _load(LOG_FILE, []) if time.time() - t < 86400])
+
+
+def _log_post() -> None:
+    _save(LOG_FILE, [t for t in _load(LOG_FILE, []) if time.time() - t < 86400] + [time.time()])
+
+
 async def publish(item: dict) -> str:
     """Katrje3 id dyal story, wla katlo7 exception."""
+    if posted_24h() >= MAX:
+        raise RuntimeError(f"wselna l limite dyal Instagram ({MAX} f 24h) — had story ghatfout lyoum")
     b = ig._base()
     if not b:
         raise RuntimeError("IG_TOKEN ma kaynch")
@@ -181,6 +219,7 @@ async def publish(item: dict) -> str:
         r = await c.post(f"{base}/media_publish", data={"creation_id": cid, "access_token": tok})
         if r.status_code >= 400:
             raise RuntimeError(r.text[:300])
+        _log_post()
         return r.json().get("id", "")
 
 
@@ -212,6 +251,8 @@ async def loop(notify):
                         except Exception as e:
                             msg = str(e)
                             print("story error:", msg[:300])
+                            if "limite" in msg:
+                                due["done"] = True
                             if "media ERROR" in msg or "2207" in msg:  # tswira/video ma9boulach → n7eydoha
                                 _save(QUEUE_FILE, [x for x in queue() if x["file"] != item["file"]])
                                 due["done"] = True
