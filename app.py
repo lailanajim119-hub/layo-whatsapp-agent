@@ -503,6 +503,9 @@ async def incoming(request: Request, bg: BackgroundTasks):
                         frm = m.get("from")
                         role = "client" if frm and frm == th.get("id") else "team"
                         db.archive(th.get("id"), role, message_to_text(m), int(m.get("timestamp") or 0))
+            for st in value.get("statuses", []):  # message ma wslch (nmra bla WhatsApp…) → n3elmo l'équipe
+                if st.get("status") == "failed":
+                    bg.add_task(_order_msg_failed, st)
             names = {c.get("wa_id"): (c.get("profile") or {}).get("name") for c in value.get("contacts", []) if c.get("wa_id")}
             if change.get("field", "messages") != "messages":
                 continue  # history / contacts sync dyal Coexistence → ma nkhdmouch 3lih
@@ -938,6 +941,43 @@ def order_action(msg: dict, text: str) -> str | None:
     return None
 
 
+ORDER_MSG_FILE = os.path.join(os.path.dirname(os.getenv("DB_PATH", "/data/data.db")) or ".", "order_msgs.json")
+
+
+def _remember_order_msg(res: dict, oid, name: str, tel: str) -> None:
+    """wamid dyal message commande → bach ila Meta gal 'failed' (nmra ma fihach WhatsApp) n3elmo l'équipe."""
+    try:
+        wamid = (res.get("messages") or [{}])[0].get("id")
+        if not wamid:
+            return
+        try:
+            d = json.load(open(ORDER_MSG_FILE))
+        except Exception:
+            d = {}
+        d = {k: v for k, v in d.items() if time.time() - v.get("ts", 0) < 3 * 86400}
+        d[wamid] = {"oid": oid, "name": name, "tel": tel, "ts": time.time()}
+        json.dump(d, open(ORDER_MSG_FILE, "w"))
+    except Exception as e:
+        print("order msg map error:", e)
+
+
+async def _order_msg_failed(st: dict) -> None:
+    try:
+        d = json.load(open(ORDER_MSG_FILE))
+    except Exception:
+        return
+    o = d.pop(st.get("id"), None)
+    if not o:
+        return
+    json.dump(d, open(ORDER_MSG_FILE, "w"))
+    err = (st.get("errors") or [{}])[0]
+    why = "had nmra ma fihach WhatsApp" if err.get("code") in (131026, 131000) else (err.get("title") or "")
+    print(f"commande #{o['oid']}: message failed ({err.get('code')})")
+    if OWNER:
+        await wa.notify_owner(OWNER, f"⚠️ Commande site #{o['oid']} ({o['name']}): message dyal confirmation MA WSLCH "
+                                     f"l {o['tel']} — {why}. 3ayet lih b tilifon 📞")
+
+
 async def handle_woo_order(order: dict):
     billing = order.get("billing", {})
     phone = wa.normalize_phone(billing.get("phone", ""))
@@ -958,8 +998,15 @@ async def handle_woo_order(order: dict):
     res = await wa.send_template(phone, ORDER_TEMPLATE, ORDER_TEMPLATE_LANG, params)
     if "error" in res:  # template mazal ma t9blch → ila kayna window ma7loula nsifto text 3adi
         print("template error, kanjarbo text:", str(res)[:200])
-        await wa.send_buttons(phone, order_message(name, item_list, total), ORDER_BUTTONS,
-                              footer="Layo Accessoires - layoaccessoires.ma")
+        res = await wa.send_buttons(phone, order_message(name, item_list, total), ORDER_BUTTONS,
+                                    footer="Layo Accessoires - layoaccessoires.ma")
+    raw_tel = billing.get("phone", "")
+    if "error" in res:
+        if OWNER:
+            await wa.notify_owner(OWNER, f"⚠️ Commande site #{order.get('id')} ({name}): message dyal confirmation MA TSIFTCH "
+                                         f"l {raw_tel} → 3ayet lih. ({str(res.get('error'))[:150]})")
+    else:
+        _remember_order_msg(res, order.get("id"), name, raw_tel)
     print(f"commande site #{order.get('id')} → message tsift l ...{phone[-4:]}")
 
     db.save_order(phone, "site", {

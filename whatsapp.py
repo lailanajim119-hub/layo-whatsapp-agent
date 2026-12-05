@@ -22,6 +22,8 @@ def normalize_phone(raw: str, country: str = os.getenv("DEFAULT_COUNTRY_CODE", "
     digits = re.sub(r"\D", "", raw or "")
     if digits.startswith("00"):
         digits = digits[2:]
+    if digits.startswith(country + "0") and len(digits) == len(country) + 10:  # "+212 06…" → 212 6…
+        digits = country + digits[len(country) + 1:]
     if digits.startswith("0") and len(digits) == 10:  # numéro marocain local
         digits = country + digits[1:]
     if len(digits) == 9 and digits[0] in "567":  # 6XXXXXXXX sans 0
