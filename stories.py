@@ -236,6 +236,12 @@ async def loop(notify):
                 if due:
                     pool = {x["file"]: x for x in queue() if x.get("file")}
                     item = pool.get(due.get("file") or "")
+                    used = set(st.setdefault("used", []))
+                    if not item or item["file"] in used:  # story tmse7at / lliste tbeddlat → nakhdo li jaya
+                        planned = [x.get("file") for x in st["slots"]]
+                        rest = [f for f in pool if f not in used]
+                        rest.sort(key=lambda f: planned.index(f) if f in planned else 10**6)
+                        item = pool[rest[0]] if rest else None
                     if not pool and not st.get("empty_warned"):
                         st["empty_warned"] = True
                         await notify("⚠️ *Stories:* ma kayn ta story f lliste. Sift tsawer/videos b caption *#story*.")
@@ -245,6 +251,7 @@ async def loop(notify):
                         try:
                             await publish(item)
                             due["done"] = True
+                            st["used"].append(item["file"])
                             k = str(due["w"])
                             st["posted"][k] = st["posted"].get(k, 0) + 1
                             print(f"story tlaw7at ✅ ({item['file']})")
