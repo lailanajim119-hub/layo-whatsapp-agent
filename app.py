@@ -566,6 +566,37 @@ def message_to_text(msg: dict) -> str:
 
 AGENT_MODE = os.getenv("AGENT_MODE", "test")  # "test" = ghir TEST_NUMBERS | "live" = ga3 lclients
 TEST_NUMBERS = {n.strip() for n in os.getenv("TEST_NUMBERS", "").split(",") if n.strip()}
+ORDERS_MODE = os.getenv("ORDERS_MODE", "live")  # message confirmation dyal commandes site: live l ga3 lclients (bo7do, bla l'agent)
+
+
+async def site_order_action(phone: str, action: str, text: str) -> bool:
+    """Boutton Confirmer / Annuler / Aide dyal message commande site. True = tkhdem."""
+    if action == "confirm":
+        o = db.confirm_last_site_order(phone)
+        if o:
+            oid = o.get("woo_id") or o["id"]
+            await woo.set_status(o.get("woo_id"), os.getenv("WC_CONFIRMED_STATUS", "confirmee"),
+                                 "✅ Confirmée par le client sur WhatsApp (agent Layo)")
+            await wa.send_text(phone, "Merci pour votre commande et bienvenue encore une fois chez Layo ❤️\n"
+                                      "Twaslk f 24-48h incha1alh 🚚")
+            db.add_message(phone, "user", text)
+            db.add_message(phone, "assistant", f"[Commande #{oid} t2keddat] Merci… Twaslk f 24-48h")
+            return True
+    if action == "cancel":
+        o = db.cancel_last_site_order(phone)
+        if o:
+            oid = o.get("woo_id") or o["id"]
+            await woo.set_status(o.get("woo_id"), "cancelled", "❌ Annulée par le client sur WhatsApp (agent Layo)")
+            await wa.send_text(phone, "Safi, la commande t-annulat 🙏\nIla bghiti chi modèle akhor ana hna ❤️")
+            db.add_message(phone, "user", text)
+            db.add_message(phone, "assistant", f"[Commande #{oid} t-annulat]")
+            if OWNER:
+                await wa.notify_owner(OWNER, f"❌ Commande site #{oid} annulée par +{phone}")
+            return True
+    if action == "help" and AGENT_MODE != "live" and phone not in TEST_NUMBERS and OWNER:
+        await wa.notify_owner(OWNER, f"💬 Client +{phone} clicka 'Aide' f message dyal commande site — jawbo men tilifon.")
+        return True
+    return False
 
 
 async def handle_message(msg: dict, profile_name: str | None):
@@ -575,6 +606,10 @@ async def handle_message(msg: dict, profile_name: str | None):
     if phone != OWNER:
         db.archive(phone, "client", message_to_text(msg), int(msg.get("timestamp") or 0), profile_name or "")
     if AGENT_MODE != "live" and phone not in TEST_NUMBERS and phone != OWNER:
+        # l'agent mazal f test → ghir bouttonat dyal commande site (Confirmer/Annuler) kaytkhdmo
+        act = order_action(msg, message_to_text(msg)) if ORDERS_MODE == "live" else None
+        if act and await site_order_action(phone, act, message_to_text(msg)):
+            return
         print(f"mode test: ma jawbtch ...{phone[-4:]} (test numbers: {[n[-4:] for n in TEST_NUMBERS]})")
         return  # mode test: l'agent ma kayjawebch lclients l7a9i9iyin (l'équipe katjawb men tilifon)
     print(f"msg men ...{phone[-4:]} type={msg.get('type')}")
@@ -706,30 +741,8 @@ async def handle_message(msg: dict, profile_name: str | None):
 
     # Bouttonat dyal message commande site: Confirmer / Annuler / Aide
     action = order_action(msg, text)
-    if action == "confirm":
-        o = db.confirm_last_site_order(phone)
-        if o:
-            oid = o.get("woo_id") or o["id"]
-            await woo.set_status(o.get("woo_id"), os.getenv("WC_CONFIRMED_STATUS", "confirmee"),
-                                 "✅ Confirmée par le client sur WhatsApp (agent Layo)")
-            await wa.send_text(phone, "Merci pour votre commande et bienvenue encore une fois chez Layo ❤️\n"
-                                      "Twaslk f 24-48h incha1alh 🚚")
-            db.add_message(phone, "user", text)
-            db.add_message(phone, "assistant", f"[Commande #{oid} t2keddat] Merci… Twaslk f 24-48h")
-            if OWNER:
-                pass  # pas de notification: le statut WooCommerce suffit
-            return
-    if action == "cancel":
-        o = db.cancel_last_site_order(phone)
-        if o:
-            oid = o.get("woo_id") or o["id"]
-            await woo.set_status(o.get("woo_id"), "cancelled", "❌ Annulée par le client sur WhatsApp (agent Layo)")
-            await wa.send_text(phone, "Safi, la commande t-annulat 🙏\nIla bghiti chi modèle akhor ana hna ❤️")
-            db.add_message(phone, "user", text)
-            db.add_message(phone, "assistant", f"[Commande #{oid} t-annulat]")
-            if OWNER:
-                await wa.notify_owner(OWNER, f"❌ Commande site #{oid} annulée par +{phone}")
-            return
+    if action in ("confirm", "cancel") and await site_order_action(phone, action, text):
+        return
     if action == "help":
         text += "\n[Système: lclient clicka 3la 'Aide' f message dyal commande site — sowlo b drafa chno bgha " \
                 "ybeddel (modèle, couleur, adresse…) w 3awno. Ila 7tajiti, handoff_to_human.]"
@@ -932,9 +945,9 @@ async def handle_woo_order(order: dict):
         print("Commande sans téléphone:", order.get("id"))
         return
     print(f"commande site #{order.get('id')} wslat (tel ...{phone[-4:]})")
-    if AGENT_MODE != "live" and phone not in TEST_NUMBERS:
-        print("  → mode test: had nmra machi f TEST_NUMBERS, ma tsift walo")
-        return  # mode test
+    if ORDERS_MODE != "live" and phone not in TEST_NUMBERS:
+        print("  → ORDERS_MODE=test: had nmra machi f TEST_NUMBERS, ma tsift walo")
+        return
     name = (billing.get("first_name", "") + " " + billing.get("last_name", "")).strip() or "client"
     item_list = [f"{i.get('quantity', 1)}x {i.get('name', '')}" for i in order.get("line_items", [])]
     items = ", ".join(item_list)
