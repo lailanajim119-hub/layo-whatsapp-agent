@@ -205,14 +205,19 @@ def _schedule_album_summary(phone: str, key: str, label: str, kind: str) -> None
     _SUMMARY_TASK["t"] = asyncio.create_task(later())
 
 
+_HELP_TS = [0.0]
+
+
 async def team_reply(msg: dict, phone: str) -> None:
     """L'équipe dart REPLY 3la notification → l'agent yjawb dak lclient b had lma3louma (wla ysift lih tswira/video)."""
     client = wa.notif_client((msg.get("context") or {}).get("id"))
-    if not client and not msg.get("context"):
-        client = wa.last_notif_client()  # jawb bla reply → akhir client li tnotifyat 3lih
+    if not client and not msg.get("context") and msg.get("type") in ("text", "audio"):
+        client = wa.last_notif_client()  # jawb (ktaba/vocal) bla reply → akhir client li tnotifyat 3lih
     if not client:
-        await wa.send_text(phone, "ℹ️ Bach njawb chi client, dir *reply* 3la notification dyalo.\n"
-                                  "Commandes: #photo · #bot · #reset 06XXXXXXXX")
+        if time.time() - _HELP_TS[0] > 300:  # merra wa7da f 5 d9ay9 (machi 3la kol tswira)
+            _HELP_TS[0] = time.time()
+            await wa.send_text(phone, "ℹ️ Bach njawb chi client, dir *reply* 3la notification dyalo.\n"
+                                      "Commandes: #story · #plan · #stories · #photo · #bot · #reset 06XXXXXXXX")
         return
     t = msg.get("type")
     if t in ("image", "video"):  # l'équipe sift tswira/video → nsifto l lclient direct
