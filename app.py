@@ -75,6 +75,23 @@ async def team_story(msg: dict, phone: str) -> bool:
             else:
                 await wa.send_text(phone, f"✅ Plan dyal stories: {stories.plan_text(wins)}\n" + stories.status())
             return True
+        if low.startswith("#renvoyer") or low.startswith("#confirmation"):
+            ids = re.findall(r"\d{3,}", body)
+            if not ids:
+                await wa.send_text(phone, "ℹ️ Ktb: *#renvoyer 21223 21224* → nsift message dyal confirmation l had les commandes.")
+                return True
+            out = []
+            for oid in ids:
+                o = await woo.get_order(oid)
+                if not o:
+                    out.append(f"❌ #{oid}: ma l9itch")
+                elif o.get("status") not in ("processing", "on-hold", "pending"):
+                    out.append(f"⏭️ #{oid}: statut '{o.get('status')}' → ma sifttch")
+                else:
+                    await handle_woo_order(o)
+                    out.append(f"✅ #{oid}: tsift")
+            await wa.send_text(phone, "\n".join(out))
+            return True
         if low.startswith("#rotation"):
             on = "off" not in low
             stories.set_rotation(on)

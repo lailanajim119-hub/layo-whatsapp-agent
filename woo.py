@@ -31,3 +31,16 @@ async def list_orders(status: str = "confirmee", per_page: int = 50) -> list[dic
             print(f"WooCommerce list error ({r.status_code})")
             return []
         return r.json()
+
+
+async def get_order(woo_id) -> dict | None:
+    url = os.getenv("WC_URL", "").rstrip("/")
+    if not (url and os.getenv("WC_KEY")):
+        return None
+    keys = {"consumer_key": os.environ["WC_KEY"].strip(), "consumer_secret": os.environ["WC_SECRET"].strip()}
+    async with httpx.AsyncClient(timeout=30, follow_redirects=True) as c:
+        r = await c.get(f"{url}/wp-json/wc/v3/orders/{woo_id}", params=keys)
+        if r.status_code >= 400:
+            print(f"WooCommerce get error ({r.status_code})")
+            return None
+        return r.json()
